@@ -52,6 +52,10 @@ Weather, market, closures, and METAR caches are kept below `${XDG_CACHE_HOME:-$H
 
 Optional flags: `CHOP_ASCII_CORNER=1` and `CHOP_ASCII_SKY=1` select the legacy art within the graphical host. `CHOP_POINTER_DISABLED=1` hides the pointer **in the app**, not OS-wide; leave it unset during a mouse-driven test.
 
+## GUI opening
+
+Normal GUI startup plays the roughly 24-second opening. Set `CHOP_SKIP_OPENING=1` to open the full dashboard immediately. In a graphical session, `sh ./run-shop --startup-smoke` runs the opening offline, makes no power requests, and exits after printing `OPENING_SMOKE_OK`. See [The Shop Wakes Up](startup-animation.md) for a disposable Wayland test.
+
 ## Optional: opt in to the shutdown animation
 
 First try `CHOP_OFFLINE=1 sh ./run-shop --preview-shutdown` in a graphical session. That is a self-contained preview and never sends a power request. The regular launcher also leaves power integration off.

@@ -21,6 +21,12 @@ else:
 
 @unittest.skipIf(cairo is None, "requires the GTK 4 and Cairo system bindings")
 class PresentationTest(unittest.TestCase):
+    def test_workbench_author_markers(self):
+        for line in ("[Shop] A.M. Tejas: Hello", "[A.M. Tejas] Hello", "[TEJAS] Hello"):
+            self.assertTrue(app.is_tejas_entry(line), line)
+        for line in ("[Shop] Chop Dot: A.M. Tejas: Hello", "[Shop] A.M. Tejas:ish", "A.M. Tejas: Hello"):
+            self.assertFalse(app.is_tejas_entry(line), line)
+
     def test_author_palette_separates_all_phases(self):
         for phase in range(65):
             dot = app.notebook_ink(phase, False)

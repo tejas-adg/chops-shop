@@ -1,5 +1,6 @@
 """Reproducible checks for the isolated stage model; no graphical I/O."""
 from collections import defaultdict
+from collections import defaultdict
 import math
 import random
 import unittest
@@ -109,6 +110,63 @@ class StageTest(unittest.TestCase):
             t=s._start+s._queue[0].duration+.00001
         self.assertEqual(visited,set(m.ACTIVITIES[-9:]))
         self.assertTrue(switched and closed)
+
+    def test_random_start_enters_diverse_safe_points(self):
+        activities, positions, poses, headings, detail_phases = set(), set(), set(), set(), defaultdict(set)
+        ambient_details = {detail for _, detail in m.AMBIENT_ENTRY_BEATS}
+        stride_count = 0
+        for seed in range(256):
+            with self.subTest(seed=seed):
+                scene=m.Scene(seed=seed,random_start=True)
+                f=scene.at(0.)
+                self.assertEqual(scene.routes_started,1)
+                activities.add(scene.current_route[1])
+                positions.add(round(f.x))
+                poses.add(f.pose)
+                headings.add(f.facing)
+                detail_phases[f.detail].add(f.phase)
+                self.assertEqual(f.props,m.INITIAL_PROPS)
+                self.assertEqual(f.ball,(89.,m.GROUND_BALL))
+                self.assertTrue(f.lamp_on and f.curtain_open)
+                self.assertFalse(f.radio_on or f.mouth_ball)
+                self.assertIsNone(f.splash)
+                if f.pose in m.STRIDE:
+                    stride_count+=1
+                    next_f=scene.at(.01)
+                    self.assertNotEqual(f.x,next_f.x)
+                else:
+                    self.assertIn(f.detail,ambient_details)
+                self.assertGreater(-scene._start,0.)
+        self.assertEqual(activities,{activity for activity,_ in m.AMBIENT_ENTRY_BEATS})
+        self.assertGreater(len(positions),25)
+        self.assertGreaterEqual(len(poses),8)
+        self.assertEqual(headings,{-1,1})
+        self.assertGreater(len(detail_phases["window: gazing"]),2)
+        self.assertTrue(40<=stride_count<=90,stride_count)
+
+    def test_random_start_continues_without_a_room_reset(self):
+        for seed in range(30):
+            with self.subTest(seed=seed):
+                s=m.Scene(seed=seed,random_start=True)
+                s.at(0.)
+                for _ in range(20):
+                    end=s._start+s._queue[0].duration
+                    near=s.at(end-1.e-8)
+                    following=s.at(end+1.e-8)
+                    self.assertAlmostEqual(near.x,following.x,places=5)
+                    self.assertEqual(near.props,following.props)
+                    self.assertEqual(near.lamp_on,following.lamp_on)
+                    self.assertEqual(near.curtain_open,following.curtain_open)
+                    self.assertEqual(near.radio_on,following.radio_on)
+                t=m.Scene(seed=seed,random_start=True)
+                self.assertEqual(s.at(400.),t.at(400.))
+
+    def test_random_start_does_not_override_scripted_demos(self):
+        for demo in m.DEMO_ROUTES:
+            s=m.Scene(seed=9,demo=demo,random_start=True)
+            ref=m.Scene(seed=9,demo=demo)
+            self.assertEqual([s.at(t) for t in (0.,12.,320.)],
+                             [ref.at(t) for t in (0.,12.,320.)])
 
     def test_sparse_time_and_live_defaults_deterministic(self):
         s,t=m.Scene(seed=9),m.Scene(seed=9)

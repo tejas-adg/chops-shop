@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4 - The Shop Wakes Up
+
+- The GUI opens with a spotlight on live Chop, reveals his room and the stars, and then rebuilds the dashboard from bottom left to top right: artwork, scrambled-to-crisp text, then dividers.
+- Chop starts in a valid, varied point in his animation state graph and moves independently of the opening. Scripted demos remain deterministic.
+- Added an isolated startup smoke test and recognized project-prefixed Workbench author tags without changing either palette.
+- The original ASCII intro, shutdown choreography, and Raspberry Pi OS configuration are unchanged. The portable release does not include the home installation's boot assets or personal state.
+
 ## 1.0.3 - The Last Light in the Shop
 
 - Added a roughly 25-second shutdown transition: acknowledgment dim; diagonal divider wipe, scrambling text and trailing art fade; live stars and Chop; then a wider iris centered on the dog.

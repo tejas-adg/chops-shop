@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Chop's Shop graphical session. No terminal, no network listener."""
-import hashlib, json, signal
+import hashlib, json, re, signal
 import argparse, calendar, datetime as dt, math, os, runpy, time, importlib, threading
 import platform_core, textwrap
 from pathlib import Path
@@ -13,6 +13,7 @@ import cairo
 from shop_theme import CANVAS, CANVAS_RGB
 import shared_stars
 import shop_goodnight as goodbye
+from shop_hello import Opening
 
 BASE = Path(os.environ.get("CHOP_CORE", str(Path.home()/".local/share/chop-lab")))
 desk = runpy.run_path(str(BASE/"desk-panels.py"))
@@ -37,6 +38,12 @@ PET = {"1;33":"#ffe37c","33":"#be9d67","1;35":"#ed9df5","35":"#cf88d6",
        "1;36":"#80edf2","36":"#52aeb6","1;37":"#f4ebf8","37":"#948a9c",
        "1;32":"#a7e288","32":"#87b175","1;34":"#ad95f1"}
 GOLD, VIOLET = "#ffe289", "#df88ed"
+PROJECT_TEJAS = re.compile(r"^\[[^\[\]\r\n]+\] A\.M\. Tejas:\s")
+
+
+def is_tejas_entry(line):
+    """Recognize both legacy and project-prefixed Workbench entries."""
+    return line.startswith(("[A.M. Tejas] ", "[TEJAS] ")) or bool(PROJECT_TEJAS.match(line))
 
 @lru_cache(maxsize=128)
 def rgb(s):
@@ -82,7 +89,7 @@ def sky_runs(rows):
             x=e
 
 class Shop:
-    def __init__(self):
+    def __init__(self, random_corner_start=False):
         self.start=time.monotonic()
         self.pixel_corner = self.corner_art = None
         self.corner_painted = 0
@@ -91,7 +98,7 @@ class Shop:
             try:
                 import pixel_corner_art
                 from pixel_corner_motion import Scene
-                self.pixel_corner = Scene()
+                self.pixel_corner = Scene(random_start=random_corner_start)
                 self.corner_art = pixel_corner_art
             except Exception as e:
                 print(f"Pixel Corner unavailable; ASCII retained: {type(e).__name__}",flush=True)
@@ -232,7 +239,7 @@ class Shop:
                         add(i,speaker+note[1],True)
                     if line.startswith("[TEJAS] "):
                         line=speaker+line[len("[TEJAS] "):]
-                    add(i,line,line.startswith(speaker))
+                    add(i,line,is_tejas_entry(line))
                 if self.scroll and self.history:
                     self.scroll=min(max(0,len(hist)-LOG_ROWS),self.scroll+max(0,len(hist)-len(self.history)))
                 self.history=hist
@@ -434,8 +441,10 @@ class Shop:
             for name,value in saved.items():
                 setattr(self,name,value)
 
-    def paint_goodnight(self,cr,width,height,timing,planes):
-        age=time.monotonic()-timing.started
+    def paint_goodnight(self,cr,width,height,timing,planes,*,age=None):
+        opening=age is not None
+        if not opening:
+            age=time.monotonic()-timing.started
         if timing.dark(age):
             cr.set_source_rgb(0,0,0); cr.paint()
             return True
@@ -454,9 +463,10 @@ class Shop:
             goodbye.reveal(cr,art,age,goodbye.ART_LAG,goodbye.ART_WINDOW,w,h)
             goodbye.draw_ink(cr,glyphs,age,w,h)
             cr.restore()
-        # The acknowledgement dims the shop, but never darkens Chop.
-        cr.set_source_rgba(0,0,0,.15*(1-goodbye.ease((age-.12)/.48)))
-        cr.paint()
+        # Power-button feedback belongs to shutdown only, not to startup.
+        if not opening:
+            cr.set_source_rgba(0,0,0,.15*(1-goodbye.ease((age-.12)/.48)))
+            cr.paint()
         self.paint_corner(cr,width,height)
         w,h=COL*CW,ROW*CH
         scale=min(width/w,height/h)
@@ -583,12 +593,19 @@ class Shop:
         return [title+("\n"+kind if kind else "") for d,title,kind in desk["events"]() if d==day]
 
 class App(Gtk.Application):
-    def __init__(self,smoke=False,preview=False,shutdown_smoke=False):
+    def __init__(self,smoke=False,preview=False,shutdown_smoke=False,startup_smoke=False):
         super().__init__(application_id="local.chopshop.Home",flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.smoke=smoke
         self.preview=preview
         self.shutdown_smoke=shutdown_smoke
-        self.shop=Shop()
+        self.startup_smoke=startup_smoke
+        self.opening_pending=startup_smoke or (
+            not (smoke or preview or shutdown_smoke) and os.environ.get("CHOP_SKIP_OPENING") != "1"
+        )
+        self.opening=None
+        self.opening_planes=None
+        self.opening_frames=0
+        self.shop=Shop(random_corner_start=self.opening_pending)
         self.power=None
         self.manual_preview=False
         self.goodnight=None
@@ -624,14 +641,18 @@ class App(Gtk.Application):
         key=Gtk.EventControllerKey.new()
         key.connect("key-pressed",self.key)
         pad.add_controller(key)
+        if self.opening_pending:
+            self.corner.set_visible(False)
         w.fullscreen(); w.present();pad.grab_focus()
+        if self.opening_pending:
+            GLib.idle_add(self.begin_opening)
         GLib.timeout_add(120,self.update)
         GLib.timeout_add(40 if self.shop.pixel_corner is not None else 120,self.update_corner)
         if self.smoke:
             GLib.timeout_add(1500,self.verify)
         elif self.preview or self.shutdown_smoke:
             GLib.timeout_add(850,self.start_preview)
-        else:
+        elif not self.startup_smoke:
             if os.environ.get("CHOP_ENABLE_SHUTDOWN_ANIMATION") == "1":
                 from shop_power import PowerLifecycle
                 self.power=PowerLifecycle(self.begin_power_goodnight,self.release_goodnight,
@@ -639,8 +660,57 @@ class App(Gtk.Application):
             if hasattr(GLib, "unix_signal_add") and hasattr(signal, "SIGUSR1"):
                 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT,signal.SIGUSR1,self.preview_on_screen)
 
+    def begin_opening(self):
+        if not self.opening_pending:
+            return False
+        self.opening_pending=False
+        try:
+            self.opening_planes=self.shop.shutdown_planes()
+        except Exception as exc:
+            # The Shop must still be usable if a painter fails to separate.
+            self.corner.set_visible(True)
+            self.pad.queue_draw()
+            print(f"OPENING_CAPTURE_FAILED: {type(exc).__name__}",flush=True)
+            if self.startup_smoke:
+                self.quit()
+            return False
+        self.shop.start=time.monotonic()
+        self.opening=Opening(started=self.shop.start)
+        print("SHOP_OPENING_STARTED",flush=True)
+        self.pad.queue_draw()
+        GLib.timeout_add(40,self.tick_opening,self.opening)
+        return False
+
+    def clear_opening(self):
+        self.opening_pending=False
+        self.opening=None
+        self.opening_planes=None
+
+    def tick_opening(self,serial):
+        if self.opening is not serial:
+            return False
+        if not serial.done(time.monotonic()):
+            self.pad.queue_draw()
+            return True
+        if self.startup_smoke:
+            assert self.opening_frames>25 and len(self.opening_planes[2])>30
+            assert self.shop.pixel_corner is not None and self.shop.corner_painted>25
+        self.clear_opening()
+        self.corner.set_visible(True)
+        self.update_corner()
+        self.pad.queue_draw()
+        if self.startup_smoke:
+            GLib.timeout_add(350,self.verify_opening)
+        return False
+
+    def verify_opening(self):
+        assert self.shop.draw_count>0 and self.corner.get_mapped()
+        print("OPENING_SMOKE_OK: reversed planes, living Chop, normal dashboard",flush=True)
+        self.quit()
+        return False
+
     def preview_on_screen(self):
-        if self.goodnight is None:
+        if self.goodnight is None and self.opening is None and not self.opening_pending:
             self.manual_preview=True
             self.start_preview()
         return True
@@ -664,6 +734,7 @@ class App(Gtk.Application):
     def begin_goodnight(self):
         if self.goodnight is not None:
             return False
+        self.clear_opening()
         if self.shop.active_pop:
             self.shop.active_pop.popdown()
         self.shop.pause_feeds()
@@ -709,6 +780,15 @@ class App(Gtk.Application):
     def draw_pad(self,area,cr,w,h):
         if w <= 0 or h <= 0:
             return
+        if self.opening_pending:
+            cr.set_source_rgb(0,0,0)
+            cr.paint()
+            return
+        if self.opening is not None:
+            _, age=self.opening.frame(time.monotonic())
+            self.shop.paint_goodnight(cr,w,h,self.opening.timing,self.opening_planes,age=age)
+            self.opening_frames+=1
+            return
         if self.goodnight is None:
             self.shop.paint(cr,w,h)
             return
@@ -740,7 +820,7 @@ class App(Gtk.Application):
         return False
 
     def update(self):
-        if self.goodnight is None and (self.smoke or self.pad.get_mapped()):
+        if self.goodnight is None and self.opening is None and not self.opening_pending and (self.smoke or self.pad.get_mapped()):
             try: self.shop.read()
             except (ValueError,OSError): pass
             self.pad.queue_draw()
@@ -769,7 +849,7 @@ class App(Gtk.Application):
         return math.floor((x-(w-COL*CW*k)/2)/(k*CW)),math.floor((y-(h-ROW*CH*k)/2)/(k*CH))
 
     def scrolled(self,controller,dx,dy):
-        if self.goodnight is not None:
+        if self.goodnight is not None or self.opening is not None or self.opening_pending:
             return True
         event=controller.get_current_event()
         if event:
@@ -785,7 +865,7 @@ class App(Gtk.Application):
         return True
 
     def key(self,ctl,keyval,keycode,state):
-        if self.goodnight is not None:
+        if self.goodnight is not None or self.opening is not None or self.opening_pending:
             return True
         if keyval in (Gdk.KEY_Home,Gdk.KEY_End):
             self.shop.scroll=0; self.shop.update_log_layer();self.pad.queue_draw()
@@ -810,7 +890,7 @@ class App(Gtk.Application):
         self.shop.active_pop=p;p.popup()
 
     def clicked(self,gest,n,x,y):
-        if self.goodnight is not None:
+        if self.goodnight is not None or self.opening is not None or self.opening_pending:
             return
         col,row=self.point(x,y)
         if col<LOGW and row==0:
@@ -847,9 +927,10 @@ if __name__=="__main__":
                       help="Preview the sequence without requesting system power")
     mode.add_argument("--shutdown-smoke",action="store_true",
                       help="Verify the shutdown sequence in an isolated graphical session")
+    mode.add_argument("--startup-smoke",action="store_true",help="Verify the GUI opening without a reboot")
     mode.add_argument("--check-render",type=Path)
     args=p.parse_args()
-    if args.shutdown_smoke:
+    if args.shutdown_smoke or args.startup_smoke:
         os.environ["CHOP_OFFLINE"]="1"
     if args.check_render:
         s=Shop();image=cairo.ImageSurface(cairo.FORMAT_RGB24,1920,1080)
@@ -865,4 +946,4 @@ if __name__=="__main__":
             print("PIXEL_SKY_HEADLESS_OK")
         print("RENDER_OK")
     else:
-        raise SystemExit(App(args.smoke,args.preview_shutdown,args.shutdown_smoke).run([]))
+        raise SystemExit(App(args.smoke,args.preview_shutdown,args.shutdown_smoke,args.startup_smoke).run([]))

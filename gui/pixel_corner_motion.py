@@ -48,6 +48,24 @@ DEMO_ROUTES = {
              ("warm-up", "ball-rebound", "home")),
 }
 
+# First-frame entry points in the existing animation graph. These are ordinary
+# ambient beats before prop toggles/moves or any airborne-object sequence.
+AMBIENT_ENTRY_BEATS = (
+    ("window-watch", "window: gazing"),
+    ("couch-settle", "couch: resting awake"),
+    ("bed-turn", "bed: stretching"),
+    ("edge-scan", "edge: scanning"),
+    ("bowl-drink", "bowl: drinking"),
+    ("lamp-switch", "lamp: looking up"),
+    ("plant-scent", "plant: scent"),
+    ("plant-flies", "plant: tracking flies"),
+    ("duck-squeak", "duck: inspecting"),
+    ("radio-tune", "radio: checking shelf"),
+    ("treat-jar", "treat: smell"),
+    ("mote-chase", "mote: spotted"),
+    ("mirror-double-take", "mirror: leaning in"),
+)
+
 def clamp(x, lo, hi):
     return max(lo, min(hi, x))
 
@@ -457,8 +475,12 @@ class Scene:
     the opening route(s); a valid (approach, activity, exit) tuple does the
     same for any path. The same seed and age produce the same result even if
     an intermediate frame is skipped. No underlying time dilation.
+
+    With random_start=True, the live stage enters once, partway into a safe
+    ambient beat or patrol stride. Its remaining beats keep their own room
+    state and timing. Explicit demos still start at their scripted beginning.
     """
-    def __init__(self, seed=None, demo=None):
+    def __init__(self, seed=None, demo=None, *, random_start=False):
         self.rng=random.Random(seed)
         self._queue=deque()
         self._builder=RouteBuilder(HOME,1,INITIAL_PROPS,True,(89.,GROUND_BALL))
@@ -481,6 +503,38 @@ class Scene:
                 self._forced.extend(demo)
             else:
                 raise ValueError("unknown route")
+        if random_start and demo is None:
+            self._enter_live_route()
+
+    def _enter_live_route(self):
+        activity, detail = self.rng.choice(AMBIENT_ENTRY_BEATS)
+        # About a quarter of starts find Chop already walking across the
+        # stage. Use longer approaches so this reads as motion, not a twitch.
+        start_in_stride = self.rng.random() < .25
+        if start_in_stride:
+            activity = self.rng.choice(("edge-scan", "bowl-drink", "lamp-switch",
+                                        "plant-scent", "radio-tune"))
+        self._forced.append((self.rng.choice(APPROACHES), activity,
+                             self.rng.choice(EXITS)))
+        self._new_route()
+
+        # Retain the selected beat and its full suffix, not just its pose.
+        # Every Beat already snapshots position, facing and all room state.
+        # The negative origin makes at(0) sample inside the real beat without
+        # advancing the Scene clock or inventing a second first-frame state.
+        if start_in_stride:
+            approach_beats = []
+            for beat in self._queue:
+                if beat.detail == "arrival":
+                    break
+                if beat.pose in STRIDE and abs(beat.x1-beat.x0) >= 20.:
+                    approach_beats.append(beat)
+            entry = self.rng.choice(approach_beats)
+        else:
+            entry = next(beat for beat in self._queue if beat.detail == detail)
+        while self._queue[0] is not entry:
+            self._queue.popleft()
+        self._start = -entry.duration*self.rng.uniform(.12,.62)
 
     def _new_route(self):
         b=self._builder
