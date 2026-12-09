@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+export CHOP_CORE="${CHOP_CORE:-$root/core}"
+if [ "$(id -u)" = 0 ]; then
+    echo "Use an ordinary user for the console preview." >&2
+    exit 1
+fi
+command -v tmux >/dev/null
+if [ ! -d "$CHOP_CORE" ]; then
+    echo "CHOP_CORE must be the private data directory or bundled core." >&2
+    exit 1
+fi
+touch "$CHOP_CORE/status.log"
+mux() { tmux -L chops-shop-v1 "$@"; }
+if ! mux has-session -t shop 2>/dev/null; then
+    mux -f /dev/null new-session -d -s shop -n WORKBENCH \
+        '/usr/bin/python3 "$CHOP_CORE/log-gradient.py" "$CHOP_CORE/status.log"'
+    mux set-option -t shop status off
+    mux set-option -t shop pane-border-status top
+    mux select-pane -t shop:0.0 -T WORKBENCH
+    right=$(mux split-window -h -l 40% -t shop:0.0 -P -F '#{pane_id}' \
+        '/usr/bin/python3 "$CHOP_CORE/desk-panels.py" reading')
+    mux select-pane -t "$right" -T 'Reminders for later'
+    sky=$(mux split-window -v -l 60% -t "$right" -P -F '#{pane_id}' \
+        '/usr/bin/python3 "$CHOP_CORE/orbits.py"')
+    mux select-pane -t "$sky" -T 'Solar Instrument'
+    agenda=$(mux split-window -v -l 45% -t "$right" -P -F '#{pane_id}' \
+        '/usr/bin/python3 "$CHOP_CORE/desk-panels.py" calendar')
+    mux select-pane -t "$agenda" -T Calendar
+fi
+exec tmux -L chops-shop-v1 attach-session -r -t shop

@@ -1,0 +1,5 @@
+* text=auto
+run-shop text eol=lf
+*.py text eol=lf
+*.desktop text eol=lf
+*.bin binary

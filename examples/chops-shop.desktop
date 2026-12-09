@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Chop's Shop
+Exec=/bin/sh "/absolute/path/to/chops-shop/run-shop"
+Terminal=false

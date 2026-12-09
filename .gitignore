@@ -1,0 +1,30 @@
+# Machine-owned state and credentials
+**/status.log
+**/workbench-history.json
+**/reading-notes.json
+**/calendar-events.json
+**/.workbench-color-plan.json
+**/markets-usd-v2.json
+**/maps_caltrans_corridor.json
+**/metar-v1.json
+**/weather-v1.json
+**/.env
+**/.env.*
+*.pem
+*.key
+*.log
+*.img
+*.img.gz
+*.img.xz
+*.zip
+*.tar
+*.tar.gz
+/.local-state/
+/render.png
+
+# Developer-generated artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.coverage

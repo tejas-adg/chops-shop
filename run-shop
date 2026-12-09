@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+if [ "$(id -u)" -eq 0 ]; then
+    printf '%s\n' 'Run Chop’s Shop as an ordinary user, not root.' >&2
+    exit 1
+fi
+if [ ! -x /usr/bin/python3 ]; then
+    printf '%s\n' 'System Python is required; see docs/deployment.md.' >&2
+    exit 1
+fi
+export CHOP_CORE="${CHOP_CORE:-$root/core}"
+for file in desk-panels.py orbits.py shop-pet.py log-gradient.py workbench-smooth.py; do
+    if [ ! -r "$CHOP_CORE/$file" ]; then
+        printf 'Missing core helper: %s\n' "$CHOP_CORE/$file" >&2
+        exit 1
+    fi
+done
+exec /usr/bin/python3 "$root/gui/app.py" "$@"
