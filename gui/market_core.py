@@ -69,6 +69,14 @@ def _price(value):
     return val
 
 
+def display_name(value):
+    """Normalize optional provider metadata without assuming a field is present."""
+    if not isinstance(value, str):
+        return ""
+    clean = "".join(c if c.isprintable() else " " for c in value[:256])
+    return " ".join(clean.split())[:80].rstrip()
+
+
 def _stamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
 
@@ -164,7 +172,11 @@ class YahooCharts:
         _,fetched,packet=cls.chart(symbol)
         m=packet["meta"]
         when=datetime.fromtimestamp(int(m["regularMarketTime"]),UTC)
-        return {"price":_price(m["regularMarketPrice"]),"time":when.isoformat(),"fetched":fetched.isoformat()}
+        result = {"price":_price(m["regularMarketPrice"]),"time":when.isoformat(),"fetched":fetched.isoformat()}
+        label = display_name(m.get("shortName")) or display_name(m.get("longName"))
+        if label:
+            result["name"] = label
+        return result
 
     @classmethod
     def history(cls, symbol, start, end):
@@ -213,6 +225,8 @@ def _load():
                 cleaned["quote"] = {"price": _price(q["price"]), "time": _stamp(q["time"]).isoformat()}
                 if q.get("fetched"):
                     cleaned["quote"]["fetched"]=_stamp(q["fetched"]).isoformat()
+                if label := display_name(q.get("name")):
+                    cleaned["quote"]["name"] = label
             result[symbol] = cleaned
         return result
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
@@ -295,6 +309,8 @@ def refresh():
                     quote.setdefault("fetched",_as_utc().isoformat())
                     old = entry["quote"]
                     if old is None or _stamp(quote["time"]) >= _stamp(old["time"]):
+                        if old and old.get("name") and not quote.get("name"):
+                            quote["name"] = old["name"]
                         entry["quote"] = quote
                         _put(symbol, entry)
                         changed = True

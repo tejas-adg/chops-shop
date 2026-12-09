@@ -34,7 +34,7 @@ The launcher points `CHOP_CORE` at the bundled `core/` by default. To keep local
 
 | Optional input beside the helper scripts | What it does |
 | --- | --- |
-| `status.log` | One Workbench entry per line. A line beginning with `[A.M. Tejas] ` is displayed in the mirrored gradient; other lines follow the original gradient. |
+| `status.log` | One Workbench entry per line. A line beginning with `[A.M. Tejas] ` is displayed in gold against a pink/violet anchor or lavender against a gold anchor; other lines follow the original gradient. |
 | `workbench-history.json` | Optional matched annotation format: object keys are original zero-based physical line numbers; each value is a two-element array of SHA-256 of UTF-8 log text without newline and annotation text. Do not publish it. |
 | `calendar-events.json` | Array of event objects with ISO date and title; see the fictional fixture. |
 | `reading-notes.json` | Array of local notes; see the fictional fixture. |
@@ -46,7 +46,7 @@ CHOP_OFFLINE=1 sh ./run-shop
 CHOP_STOCK_SYMBOLS=MSFT,GOOG sh ./run-shop
 ```
 
-The stock setting is an explicit comma-separated list of uppercase Yahoo Finance symbols. The public default is empty; the crypto trackers do not depend on it. Check provider terms before opting in. The setting applies only to the launched process unless you add it to your own session configuration.
+The stock setting is an explicit comma-separated list of uppercase Yahoo Finance symbols. The public default is empty; the crypto trackers do not depend on it. Crypto and the two supported index display names are built in. Other labels use optional name metadata already present in the same quote response; a missing name never prevents the ticker or quote from rendering. Check provider terms before opting in. The setting applies only to the launched process unless you add it to your own session configuration.
 
 Weather, market, closures, and METAR caches are kept below `${XDG_CACHE_HOME:-$HOME/.cache}/chop-shop*`. For a disposable run, set `XDG_CACHE_HOME` to a private scratch directory. You can remove those app-only cache directories after the program exits; your input files and Raspberry Pi OS are independent. Never copy keys, whole home directories, raw Pi backups, or private dashboard content into a public checkout.
 

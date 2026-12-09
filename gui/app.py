@@ -45,6 +45,21 @@ def rgb(s):
 def rgb565(v):
     return ((v>>11)/31,((v>>5)&63)/63,(v&31)/31)
 
+def notebook_ink(anchor, tejas):
+    """Return the original ink or the contrasting author palette."""
+    dot = rgb565(gradient[logs["phase"](anchor)])
+    if not tejas:
+        return dot
+    # Compare green and blue in the decoded ramp. This is a palette-specific
+    # separator, not a perceptual hue or luminance measurement.
+    warmth = dot[1] - dot[2]
+    if warmth <= .06:
+        a, b, t = "#ffd18c", "#fff0a0", min(1., (.06-warmth)/.52)
+    else:
+        a, b, t = "#e0beff", "#aebaff", min(1., (warmth-.06)/.53)
+    return tuple(x+(y-x)*t for x,y in zip(rgb(a),rgb(b)))
+
+
 def fill(cr,x,y,w,h,col):
     cr.set_source_rgb(*rgb(col))
     cr.rectangle(x,y,w,h); cr.fill()
@@ -141,11 +156,16 @@ class Shop:
         surf,cr=self.layer(LOGW*CW,LOG_ROWS*CH)
         end=max(0,len(self.history)-self.scroll)
         rows=self.history[max(0,end-LOG_ROWS):end]
+        # Resolve same-index annotations over the loaded history; the paired
+        # line can be just outside the current viewport.
+        dot_indices={seq for seq,_,tejas in self.history if not tejas}
+        first=end-len(rows)
+        previous=next((seq for seq,_,tejas in reversed(self.history[:first]) if not tejas),None)
         for y,(seq,msg,tejas) in enumerate(rows,start=LOG_ROWS-len(rows)):
-            phase=logs["phase"](seq)
-            if tejas:
-                phase=len(gradient)-1-phase
-            text(cr,0,y,msg,rgb565(gradient[phase]))
+            if not tejas:
+                previous=seq
+            anchor=seq if seq in dot_indices or previous is None else previous
+            text(cr,0,y,msg,notebook_ink(anchor,tejas))
         self.log_surface=surf
 
     def read(self):

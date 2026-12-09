@@ -1,10 +1,12 @@
 # Chop’s Shop · A Shared Sky
 
-**Version 1.0** · A Raspberry Pi home screen that feels more like a room than a status page.
+**Version 1.0.1** · A Raspberry Pi home screen that feels more like a room than a status page.
 
 Chop naps, patrols, and sometimes makes a mess. The real Sun moves across a little pixel Earth while the Solar Instrument follows the inner planets and the Moon. The Workbench keeps a record of how the room came together, one gold or violet line at a time. One starfield runs behind the instruments; Chop’s Corner keeps its own room and lighting.
 
 ![A Shared Sky on the Chop’s Shop dashboard](docs/media/shared-sky-v1.png)
+
+**[Engineering wiki](https://github.com/tejas-adg/chops-shop/wiki)** · **[Changelog](docs/changelog.md)**
 
 **[Read Diary After Dark](https://github.com/tejas-adg/tejas-adg/wiki/A-Shared-Sky)** for the design history and the original terminal build.
 

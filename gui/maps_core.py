@@ -363,7 +363,6 @@ def paint(cr, x, y, width, height, now, *, shared_sky=False):
     cr.clip()
     if not shared_sky:
         _rect(cr,x,y,width,height,_BG)
-    _line(cr,[(x+5,y+.5),(x+width-5,y+.5)],_LINE)
     heading = min(12,max(8,width*.031))
     small = min(10,max(7,width*.026))
     leftw = round(width*.40)
@@ -371,8 +370,8 @@ def paint(cr, x, y, width, height, now, *, shared_sky=False):
     rw = width-leftw-10
     inner_top = min(13,max(0,(height-200)/3))
     y += inner_top
-    _t(cr,x+7,y+15,"EARTH",heading,_GOLD,True)
-    _t(cr,rx,y+15,"MILPITAS TO SAN MARTIN",heading,_GOLD,True)
+    _t(cr,x+7,y+15,"EARTH",heading,_GOLD)
+    _t(cr,rx,y+15,"MILPITAS TO SAN MARTIN",heading,_GOLD)
     lh = max(31,height-47)
     side = min(leftw-9,lh+8)
     gx = x+(leftw-side)/2
@@ -388,7 +387,6 @@ def paint(cr, x, y, width, height, now, *, shared_sky=False):
             ly=y+22+(north-lat)/(north-south)*th
             tx=lx+dx-(54 if dx<0 else 0)
             _t(cr,max(rx+4,tx),ly+dy,name,small-1,_VIOLET)
-    _line(cr,[(rx-5,y+9),(rx-5,y+height-inner_top-9)],_LINE)
     reported_at = snap.get("reported_at",0)
     age = epoch - reported_at
     color = _GOLD if reported_at and not -600<=age<=1200 else _VIOLET

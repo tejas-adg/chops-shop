@@ -13,6 +13,11 @@ from shop_theme import CANVAS as _BG
 from feed_time import updated
 _MID = "#9989B9"
 _INK = "#DFD4F0"
+_NAME_INK = "#c9ae76"
+_NAMES = {
+    "BTC-USD": "Bitcoin", "SOL-USD": "Solana", "ETH-USD": "Ethereum",
+    "^GSPC": "S&P 500", "^DJI": "Dow Jones Industrial Average",
+}
 
 
 @lru_cache(maxsize=64)
@@ -38,6 +43,39 @@ def _txt(ctx, x, baseline, value, color, size=12, bold=False, right=False):
     ctx.move_to(x, baseline)
     ctx.show_text(value)
     ctx.restore()
+
+
+def _ticker_name(ctx, symbol, label, value, baseline, width):
+    """Use font extents, rather than a character count, to reserve quote space."""
+    if not label or label.upper() == symbol.upper():
+        return
+    ctx.save()
+    try:
+        ctx.select_font_face("DejaVu Sans Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        ctx.set_font_size(14)
+        x = 23 + ctx.text_extents(symbol).x_advance
+        ctx.select_font_face("DejaVu Sans Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        ctx.set_font_size(12)
+        quote = ctx.text_extents(value)
+        right = width - 14 - quote.x_advance + min(0, quote.x_bearing)
+        free = right - x - 10
+        ctx.set_font_size(11)
+        def fits(s):
+            ext = ctx.text_extents(s)
+            return max(ext.x_advance, ext.x_bearing + ext.width) <= free
+        if fits(label):
+            fitted = label
+        else:
+            fitted = ""
+            for n in range(len(label)-1, 1, -1):
+                candidate = label[:n].rstrip() + "\u2026"
+                if fits(candidate):
+                    fitted = candidate
+                    break
+    finally:
+        ctx.restore()
+    if fitted:
+        _txt(ctx, x, baseline, fitted, _NAME_INK, 11)
 
 
 def _buckets(closes, start, end, columns):
@@ -142,7 +180,10 @@ def _live_snapshot(stamp):
         health = core_rows[5 + ii * 5][0].strip()
         closes = snap.get("closes", {})
         points = tuple(sorted((key, val) for key, val in closes.items() if start.isoformat() <= key < today.isoformat()))
-        inputs.append((title[:9].strip(), title[9:].strip(), health, points, symbol not in m.CRYPTO))
+        label = _NAMES.get(symbol) or m.display_name((snap.get("quote") or {}).get("name"))
+        display_symbol = {"^GSPC": "S&P 500", "^DJI": "Dow Jones"}.get(symbol, symbol) if snap.get("quote") else symbol
+        value = title[max(9, len(display_symbol)):].strip()
+        inputs.append((symbol, value, health, points, symbol not in m.CRYPTO, label))
     notes = [text for text, _color in core_rows[1 + len(inputs) * 5:] if text]
     fetched = []
     for snap in entries:
@@ -178,7 +219,7 @@ def _surface(width, height, snap, shared_sky=False):
     first_y = 23
     note_h = 14 * len(notes)
     card_h = max(36, (height - first_y - note_h - 5) // 3)
-    for ii, (symbol, value, health, raw, equity) in enumerate(cards):
+    for ii, (symbol, value, health, raw, equity, label) in enumerate(cards):
         y = first_y + ii * card_h
         palette = _PALETTES[ii]
         back, grid, dull, neon, spark = palette
@@ -186,6 +227,7 @@ def _surface(width, height, snap, shared_sky=False):
         _fill(ctx, 7, y, 2, card_h-4, neon)
         _txt(ctx, 15, y + 15, symbol, spark, 14, True)
         _txt(ctx, width - 14, y + 15, value or "--", _INK, 12, right=True)
+        _ticker_name(ctx, symbol, label, value or "--", y + 15, width)
         if health:
             _txt(ctx, width - 14, y + 29, health, _MID, 10, right=True)
         px, cy = 15, y + 23
