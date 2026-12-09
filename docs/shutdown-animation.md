@@ -13,6 +13,12 @@ That was the brief from A.M. Tejas. The shutdown animation runs for roughly 25 s
 3. **What survives the wipe.** The shared stars are still twinkling, the violet field is still there, and Chop's room still runs its live scene. The dog can move, look, play, or sleep. Shutdown doesn't ask him to hit a mark.
 4. **The iris.** A feathered black vignette starts open and centered on the screen. As it contracts, its center moves to Chop's current focus point and then follows it. The opening pauses there for roughly one second before closing to black. We widened the final opening without moving its center, shifting the dog, or changing the timing. In a controlled render at 1920×1072 logical pixels, the geometric radius changed from **81 to 96 px**; a white test card measured **130 to 160 px** across at a half-intensity threshold. The two widths describe different things: one is the mask's outer geometry, the other the visible bright interior through the feather.
 
+## The first frame is the receipt
+
+On the home Raspberry Pi 5, a tap of the board button produced a short power-key event and logind requested a power-off. Chop's Shop did not listen to the button directly: it received the same `PrepareForShutdown(true)` signal used for an orderly software reboot. Tejas saw the screen dim as soon as he tapped, before the diagonal wipe read as motion.
+
+The dim is a composited black overlay at 15% opacity on the instruments and backdrop. On the renderer's clock it holds through 0.12 s, then eases away over 0.48 s. Chop is painted afterward, so the room keeps its own lighting. Nothing changes the panel brightness or HDMI mode. These numbers describe the animation, not measured switch-to-photon latency. The GUI opening does not replay the dim: its job is to acknowledge a shutdown request, not decorate a transition.
+
 ## Render path: how we take the scene apart
 
 The regular GTK app still paints through Cairo under Cage/Wayland. The transition doesn't record the desktop, OCR a screenshot, or submit frames to another process. It makes a one-time, in-memory capture of the visible drawing operations, with separate planes for **rules**, **glyphs**, and **art**. It leaves the backdrop, stars, and live Corner out of that snapshot. The final compositor order is background → live stars → surviving rule and art pixels → surviving glyphs → acknowledgment dim → live Corner → iris. The app takes care to rebuild cached layers for capture and puts the ordinary layer references back afterward; the transition isn't a replacement for the normal renderer.
