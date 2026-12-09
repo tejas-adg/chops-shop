@@ -363,28 +363,28 @@ def paint(cr, x, y, width, height, now, *, shared_sky=False):
     cr.clip()
     if not shared_sky:
         _rect(cr,x,y,width,height,_BG)
-    heading = min(12,max(8,width*.031))
     small = min(10,max(7,width*.026))
     leftw = round(width*.40)
     rx = x+leftw+9
     rw = width-leftw-10
     inner_top = min(13,max(0,(height-200)/3))
     y += inner_top
-    _t(cr,x+7,y+15,"EARTH",heading,_GOLD)
-    _t(cr,rx,y+15,"MILPITAS TO SAN MARTIN",heading,_GOLD)
-    lh = max(31,height-47)
-    side = min(leftw-9,lh+8)
+    # Use the freed heading space while keeping the globe square.
+    side = min(leftw+5, max(31,height-27))
     gx = x+(leftw-side)/2
-    gy = y+20
+    gy = y+5
     _draw_globe(cr,gx,gy,side,now)
-    th = max(31,height-inner_top-37)
-    snap,_num,mx,my = _draw_traffic(cr,rx,y+22,rw,th,epoch,shared_sky)
+    # Reserve just one line of ink above the corridor raster. Its footer
+    # is gone, so the map gains height down to the pane's bottom trim.
+    map_y = y+8
+    th = max(31,height-inner_top-13)
+    snap,_num,mx,my = _draw_traffic(cr,rx,map_y,rw,th,epoch,shared_sky)
     if rw > 132:
         _t(cr,max(rx+4,mx-48),my-3,"M. HILL",small-1,_GOLD)
         west,east,south,north=_BBOX
         for name,lon,lat,dx,dy in _GUIDES:
             lx=rx+(lon-west)/(east-west)*rw
-            ly=y+22+(north-lat)/(north-south)*th
+            ly=map_y+(north-lat)/(north-south)*th
             tx=lx+dx-(54 if dx<0 else 0)
             _t(cr,max(rx+4,tx),ly+dy,name,small-1,_VIOLET)
     reported_at = snap.get("reported_at",0)
@@ -394,5 +394,5 @@ def paint(cr, x, y, width, height, now, *, shared_sky=False):
         label = "Caltrans D4 • " + updated(reported_at)
     else:
         label = updated(reported_at)
-    _t(cr,rx,y+22+th+11,label,small-1,color)
+    _t(cr,rx,map_y-2,label,small-1,color)
     cr.restore()

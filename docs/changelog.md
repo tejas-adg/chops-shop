@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2 - Room for the Map
+
+- Removed the two inner headings in Earth / Local Traffic. The globe remains square and both illustrations use more of the pane.
+- Moved the Caltrans report timestamp above the corridor map and expanded the raster into the old footer space. Roads, geographic coverage, closure selection and timestamp semantics are unchanged.
+- Added a dedicated engineering wiki guide for the isolated GTK/Wayland smoke test. No deployment or runtime-data migration is needed.
+
 ## 1.0.1 — Opposite inks
 
 - Workbench author colors stay visually distinct even where the old reversed ramp met the original ramp. The original Dot gradient, logical entry identity, wrapping and scroll behavior are retained.
