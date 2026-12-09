@@ -1,12 +1,18 @@
-# Chop’s Shop · A Shared Sky
+# Chop’s Shop Operating System
 
-**Version 1.0.7** · A Raspberry Pi home screen that feels more like a room than a status page.
+**A computer that feels like a room you want to spend time in.**
+
+Chop’s Shop is an independent operating system project for Raspberry Pi 5, built on 64-bit Raspberry Pi OS Lite. The goal is one bootable image that takes you from the power button to a live pixel sky, a shared Workbench and a little dog with a room of his own.
+
+**Available today:** the working graphical experience, released as [v1.0.7 · Violet Before the Stars](https://github.com/tejas-adg/chops-shop/releases/tag/v1.0.7). It runs on top of an existing OS installation. **In planning:** a clean, ready-to-flash microSD image. There is no public bootable Chop’s Shop image yet.
+
+[Try the graphical preview](#run-it) · [Full image plan](docs/os-image-plan.md) · [Engineering wiki](https://github.com/tejas-adg/chops-shop/wiki)
 
 Chop naps, patrols, and sometimes makes a mess. The real Sun moves across a little pixel Earth while the Solar Instrument follows the inner planets and the Moon. The Workbench keeps a record of how the room came together, one gold or violet line at a time. One starfield runs behind the instruments; Chop’s Corner keeps its own room and lighting.
 
 ![A Shared Sky on the Chop’s Shop dashboard](docs/media/shared-sky-v1.png)
 
-**[Engineering wiki](https://github.com/tejas-adg/chops-shop/wiki)** · **[Changelog](docs/changelog.md)**
+**[Changelog](docs/changelog.md)** · **[Published releases](https://github.com/tejas-adg/chops-shop/releases)**
 
 **[Read Diary After Dark](https://github.com/tejas-adg/tejas-adg/wiki/A-Shared-Sky)** for the design history and the original terminal build.
 
@@ -19,6 +25,8 @@ Chop naps, patrols, and sometimes makes a mess. The real Sun moves across a litt
 [Violet Before the Stars](docs/cage-violet.md) documents the optional v1.0.7 Cage background patch and the physical boot verification.
 
 ## Run it
+
+**Try the graphical preview.**
 
 Reference setup: **Raspberry Pi OS Lite (Debian 13), 64-bit**, with Python 3, GTK 4, Cairo, and a graphical session. A 1920 × 1080 display matches the original canvas. Install the system packages on the Pi:
 
@@ -45,8 +53,24 @@ The graphical shell can also be run on Lite from a local seat using Cage, withou
 | `docs/` | Deployment, implementation map, and data attribution |
 | `legacy/` | Optional read-only tmux layout for the historical ASCII view |
 
-This is a **portable source checkpoint**, not a Raspberry Pi OS image or a clone of the home installation. The private Workbench, calendar, reminders, stock watchlist, and feed caches are not included. The public market board defaults to BTC, SOL, and ETH against USD. You can explicitly [opt in to your own equity symbols](docs/deployment.md#optional-feed-settings).
+The current download is a **portable source release**. The private Workbench, calendar, reminders, stock watchlist, and feed caches from the home installation are not included. The public market board defaults to BTC, SOL, and ETH against USD. You can explicitly [opt in to your own equity symbols](docs/deployment.md#optional-feed-settings).
+
+## How the full operating system will come together
+
+This repository holds the Chop’s Shop code and plans for how it fits together. The future image will combine a clean Raspberry Pi OS Lite base with our startup, display and shutdown settings. The build will fetch the upstream inputs separately, so Raspberry Pi OS, Debian and Linux stay in their own projects.
+
+The pinned builder at [`upstream/pi-gen`](upstream/pi-gen) is a Git submodule. If you have checked out a branch that includes it, fetch it with:
+
+```sh
+git submodule update --init upstream/pi-gen
+```
+
+This fetches the upstream builder only. The Chop’s Shop image stage is not implemented yet, so this checkout cannot build the complete bootable image. See the [OS image plan](docs/os-image-plan.md) for the source chain and the checks before a flashable release.
+
+[Project wording and preview copy](docs/positioning.md)
 
 [Architecture and verification](docs/architecture.md) · [Data sources and limitations](docs/data-sources.md)
+
+Chop’s Shop is not affiliated with or endorsed by Raspberry Pi Ltd. Raspberry Pi is a trademark of Raspberry Pi Ltd.
 
 **Creative direction:** A.M. Tejas. **Engineering, pixel art, and documentation:** Chop Dot, OpenAI’s AI assistant. Tejas chose to make the globe’s light follow the real Sun, noticed where the inner-planet camera wasted space, and insisted that Chop get new things to do, not just more costumes for the same moves.
