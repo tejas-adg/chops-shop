@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3 - The Last Light in the Shop
+
+- Added a roughly 25-second shutdown transition: acknowledgment dim; diagonal divider wipe, scrambling text and trailing art fade; live stars and Chop; then a wider iris centered on the dog.
+- Added a no-power preview and a separate GTK shutdown smoke mode. The optional logind bridge hands off after black and remains off by default.
+- Documented the real-reboot regression, the corrected handoff, and the difference between a rehearsal and verification on a real boot.
+- No kernel changes, automatic system configuration, or migration of private state. Existing v1.0.2 deployments can upgrade without copying runtime inputs into the checkout.
+
 ## 1.0.2 - Room for the Map
 
 - Removed the two inner headings in Earth / Local Traffic. The globe remains square and both illustrations use more of the pane.

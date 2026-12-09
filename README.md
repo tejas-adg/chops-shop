@@ -10,6 +10,8 @@ Chop naps, patrols, and sometimes makes a mess. The real Sun moves across a litt
 
 **[Read Diary After Dark](https://github.com/tejas-adg/tejas-adg/wiki/A-Shared-Sky)** for the design history and the original terminal build.
 
+[The Last Light in the Shop](docs/shutdown-animation.md) documents the v1.0.3 farewell, the first failed reboot, and how to rehearse without restarting.
+
 ## Run it
 
 Reference setup: **Raspberry Pi OS Lite (Debian 13), 64-bit**, with Python 3, GTK 4, Cairo, and a graphical session. A 1920 × 1080 display matches the original canvas. Install the system packages on the Pi:

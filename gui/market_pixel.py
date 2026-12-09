@@ -198,10 +198,13 @@ def _live_snapshot(stamp):
 
 
 @lru_cache(maxsize=6)
-def _surface(width, height, snap, shared_sky=False):
+def _surface(width, height, snap, shared_sky=False, capture=None, offset=(0,0)):
     selected, pageno, page_count, start, today, cards, notes = snap
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
     ctx = cairo.Context(surf)
+    if capture is not None:
+        from shop_goodnight import Pen
+        ctx = Pen(ctx,capture,*offset)
     ctx.set_antialias(cairo.ANTIALIAS_NONE)
     if not shared_sky:
         _fill(ctx, 0, 0, width, height, _BG)
@@ -251,12 +254,17 @@ def _surface(width, height, snap, shared_sky=False):
     return surf
 
 
-def paint(cr, x, y, width, height, now=None, *, shared_sky=False):
+def paint(cr, x, y, width, height, now=None, *, shared_sky=False, shutdown_capture=None):
     """Render directly into the Cairo panel. Never performs network or disk I/O."""
     width, height = int(width), int(height)
     if width < 250 or height < 210:
         return
-    frame = _surface(width, height, _live_snapshot(m._as_utc(now)), shared_sky)
+    snap = _live_snapshot(m._as_utc(now))
+    if shutdown_capture is None:
+        frame = _surface(width,height,snap,shared_sky)
+    else:
+        # A per-transition glyph list is intentionally not a cache key.
+        frame = _surface.__wrapped__(width,height,snap,shared_sky,shutdown_capture,(x,y))
     cr.save()
     cr.rectangle(x, y, width, height)
     cr.clip()

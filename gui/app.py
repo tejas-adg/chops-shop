@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Chop's Shop graphical session. No terminal, no network listener."""
-import hashlib, json
+import hashlib, json, signal
 import argparse, calendar, datetime as dt, math, os, runpy, time, importlib, threading
 import platform_core, textwrap
 from pathlib import Path
@@ -12,6 +12,7 @@ from gi.repository import Gtk, Gdk, Gio, GLib
 import cairo
 from shop_theme import CANVAS, CANVAS_RGB
 import shared_stars
+import shop_goodnight as goodbye
 
 BASE = Path(os.environ.get("CHOP_CORE", str(Path.home()/".local/share/chop-lab")))
 desk = runpy.run_path(str(BASE/"desk-panels.py"))
@@ -85,6 +86,7 @@ class Shop:
         self.start=time.monotonic()
         self.pixel_corner = self.corner_art = None
         self.corner_painted = 0
+        self.pet_focus=(52*3,ROW*CH-45)
         if os.environ.get("CHOP_ASCII_CORNER") != "1":
             try:
                 import pixel_corner_art
@@ -99,6 +101,10 @@ class Shop:
         self.instruments={}
         self.health_stamp=-1
         self.instrument_errors={}
+        self.feeds_pause=threading.Event()
+        self.feeds_lock=threading.Lock()
+        self.feeds_busy=set()
+        self.goodnight_capture=None
         for key in ("weather","market","maps","metar"):
             try:
                 mod=importlib.import_module(key+"_core")
@@ -135,6 +141,13 @@ class Shop:
     def feed_loop(self,key,mod):
         waits={"weather":300,"market":20,"maps":300,"metar":300}
         while True:
+            with self.feeds_lock:
+                paused=self.feeds_pause.is_set()
+                if not paused:
+                    self.feeds_busy.add(key)
+            if paused:
+                time.sleep(.30)
+                continue
             try:
                 mod.refresh()
                 self.instrument_errors.pop(key,None)
@@ -143,17 +156,35 @@ class Shop:
                 self.instrument_errors[key]=type(e).__name__
                 if prev!=type(e).__name__:
                     print(f"{key} refresh: {type(e).__name__}",flush=True)
-            time.sleep(waits[key])
+            finally:
+                with self.feeds_lock:
+                    self.feeds_busy.discard(key)
+            self.feeds_pause.wait(waits[key])
 
-    def layer(self,w,h):
+    def pause_feeds(self):
+        with self.feeds_lock:
+            self.feeds_pause.set()
+
+    def feeds_quiet(self):
+        with self.feeds_lock:
+            return not self.feeds_busy
+
+    def resume_feeds(self):
+        # A cancelled shutdown is rare; retain the original poll cadence.
+        with self.feeds_lock:
+            self.feeds_pause.clear()
+
+    def layer(self,w,h,offset=None):
         surf=cairo.ImageSurface(cairo.FORMAT_ARGB32,w,h)
         cr=cairo.Context(surf)
         cr.select_font_face("DejaVu Sans Mono",cairo.FONT_SLANT_NORMAL,cairo.FONT_WEIGHT_NORMAL)
         cr.set_font_size(13.2)
+        if self.goodnight_capture is not None and offset is not None:
+            cr=goodbye.Pen(cr,self.goodnight_capture[0],*offset)
         return surf,cr
 
     def update_log_layer(self):
-        surf,cr=self.layer(LOGW*CW,LOG_ROWS*CH)
+        surf,cr=self.layer(LOGW*CW,LOG_ROWS*CH,(0,CH))
         end=max(0,len(self.history)-self.scroll)
         rows=self.history[max(0,end-LOG_ROWS):end]
         # Resolve same-index annotations over the loaded history; the paired
@@ -217,7 +248,7 @@ class Shop:
         if mark!=self.desk_stamp:
             points=[desk["reading"](18,RW),desk["month_screen"](12,RW,today,graphical=True)]
             if points!=self.last_chunk:
-                surf,cr=self.layer(RW*CW,32*CH)
+                surf,cr=self.layer(RW*CW,32*CH,(RX*CW,0))
                 for base,items in zip((1,20),points):
                     for y,x,s,c in items:
                         if base==20 and c in (3,5,6):
@@ -242,7 +273,7 @@ class Shop:
             self.desk_stamp=mark
         stamp=int(now.timestamp()*3)
         if stamp!=self.sky_stamp:
-            surf,cr=self.layer(RW*CW,34*CH)
+            surf,cr=self.layer(RW*CW,34*CH,(RX*CW,33*CH))
             if self.solar_pixel is not None:
                 cr.save()
                 try:
@@ -262,8 +293,13 @@ class Shop:
             self.sky_stamp=stamp
         self.clock=today
 
+    def rule(self,cr,x,y,w,h,ink):
+        # The shutdown cut collects physical separator rules separately.
+        dest=self.goodnight_capture[1] if self.goodnight_capture else cr
+        fill(dest,x,y,w,h,ink)
+
     def band(self,cr,col,row,width,label,ink=VIOLET):
-        fill(cr,col*CW,row*CH+7,width*CW,1,ink)
+        self.rule(cr,col*CW,row*CH+7,width*CW,1,ink)
         fill(cr,(col+1)*CW,row*CH,(len(label)+2)*CW,CH,CANVAS)
         text(cr,col+2,row,label,GOLD)
 
@@ -313,7 +349,8 @@ class Shop:
     def market_panel(self, cr, now):
         try:
             import market_pixel
-            market_pixel.paint(cr, (DATA_X+1)*CW, (MARKET_Y+1)*CH, (DATA_W-2)*CW, MARKET_ROWS*CH, now, shared_sky=True)
+            market_pixel.paint(cr, (DATA_X+1)*CW, (MARKET_Y+1)*CH, (DATA_W-2)*CW, MARKET_ROWS*CH, now, shared_sky=True,
+                               shutdown_capture=self.goodnight_capture[0] if self.goodnight_capture else None)
         except Exception as exc:
             if 'market-pixel' not in self.data:
                 print(f'Market chart paint failed: {type(exc).__name__}', flush=True)
@@ -370,20 +407,82 @@ class Shop:
             text(cr,x+len(label)+1,0,bar,ink)
             x+=w+3
 
+    def paint_stars(self,cr,now):
+        shared_stars.paint(cr,orbits["STARS"],COL*CW,ROW*CH,WW*CW,CORNER_Y*CH,now.timestamp()-946728000)
+
+    def shutdown_planes(self):
+        # Collect just the visible frame in memory. Never save calendar or
+        # notebook contents, and never copy the full scrollback.
+        w,h=COL*CW,ROW*CH
+        art,actx=self.layer(w,h)
+        rules,rctx=self.layer(w,h)
+        glyphs=[]
+        attrs=("log_surface","desk_surface","sky_surface","log_stamp",
+               "desk_stamp","sky_stamp","last_chunk","sky_pre_stamp")
+        attrs=tuple(name for name in attrs if hasattr(self,name))
+        saved={name:getattr(self,name) for name in attrs}
+        self.goodnight_capture=(glyphs,rctx)
+        try:
+            self.log_stamp=self.desk_stamp=self.sky_stamp=self.last_chunk=None
+            self.update_log_layer()
+            self.read()
+            self.paint(actx,w,h)
+            art.flush(); rules.flush()
+            return art,rules,tuple(glyphs)
+        finally:
+            self.goodnight_capture=None
+            for name,value in saved.items():
+                setattr(self,name,value)
+
+    def paint_goodnight(self,cr,width,height,timing,planes):
+        age=time.monotonic()-timing.started
+        if timing.dark(age):
+            cr.set_source_rgb(0,0,0); cr.paint()
+            return True
+        if not planes:
+            self.paint(cr,width,height)
+        else:
+            w,h=COL*CW,ROW*CH
+            scale=min(width/w,height/h)
+            xx=(width-w*scale)/2; yy=(height-h*scale)/2
+            cr.set_source_rgb(*CANVAS_RGB); cr.paint()
+            cr.save()
+            cr.translate(xx,yy); cr.scale(scale,scale)
+            self.paint_stars(cr,dt.datetime.now(dt.timezone.utc))
+            art,rules,glyphs=planes
+            goodbye.reveal(cr,rules,age,.08,.27,w,h)
+            goodbye.reveal(cr,art,age,goodbye.ART_LAG,goodbye.ART_WINDOW,w,h)
+            goodbye.draw_ink(cr,glyphs,age,w,h)
+            cr.restore()
+        # The acknowledgement dims the shop, but never darkens Chop.
+        cr.set_source_rgba(0,0,0,.15*(1-goodbye.ease((age-.12)/.48)))
+        cr.paint()
+        self.paint_corner(cr,width,height)
+        w,h=COL*CW,ROW*CH
+        scale=min(width/w,height/h)
+        xx=(width-w*scale)/2; yy=(height-h*scale)/2
+        cx,cy=self.pet_focus
+        goodbye.vignette(cr,width,height,xx+cx*scale,yy+cy*scale,age,timing)
+        return False
+
     def paint(self,cr,width,height):
         if width <= 0 or height <= 0:
             return
         scale=min(width/(COL*CW),height/(ROW*CH))
         xx=(width-COL*CW*scale)/2; yy=(height-ROW*CH*scale)/2
-        cr.set_source_rgb(*CANVAS_RGB); cr.paint()
+        if not self.goodnight_capture:
+            cr.set_source_rgb(*CANVAS_RGB); cr.paint()
         cr.save(); cr.translate(xx,yy); cr.scale(scale,scale)
         now=dt.datetime.now(dt.timezone.utc)
-        shared_stars.paint(cr,orbits["STARS"],COL*CW,ROW*CH,WW*CW,CORNER_Y*CH,now.timestamp()-946728000)
+        if not self.goodnight_capture:
+            self.paint_stars(cr,now)
+        else:
+            cr=goodbye.Pen(cr,self.goodnight_capture[0])
         for surf,x,y in ((self.log_surface,0,CH),(self.desk_surface,RX*CW,0),(self.sky_surface,RX*CW,33*CH)):
             if surf is not None:
                 cr.set_source_surface(surf,x,y); cr.paint()
         cr.select_font_face("DejaVu Sans Mono",0,0);cr.set_font_size(13.2)
-        fill(cr,DATA_X*CW-4,8,1,CORNER_Y*CH-8,VIOLET)
+        self.rule(cr,DATA_X*CW-4,8,1,CORNER_Y*CH-8,VIOLET)
         self.band(cr,DATA_X,0,DATA_W,"LOCAL WEATHER / MORGAN HILL")
         self.band(cr,DATA_X,MARKET_Y,DATA_W,"USD MARKET BOARD")
         self.band(cr,DATA_X,MAP_Y,DATA_W,"EARTH / LOCAL TRAFFIC")
@@ -403,19 +502,21 @@ class Shop:
             finally: cr.restore()
         else: text(cr,DATA_X+2,MAP_Y+2,"Waiting for map data.","#a99bbc")
         self.metar_panel(cr, now)
-        fill(cr,RX*CW-4,8,1,19*CH,GOLD)
-        fill(cr,RX*CW-4,19*CH,1,48*CH,VIOLET)
+        self.rule(cr,RX*CW-4,8,1,19*CH,GOLD)
+        self.rule(cr,RX*CW-4,19*CH,1,48*CH,VIOLET)
         for col,row,label,ink in (
             (0,0,"WORKBENCH"+("  ↑" if self.scroll else ""),VIOLET),
             (RX,0,"Reminders for later",GOLD),(RX,19,"CALENDAR",VIOLET),
             (RX,32,"SOLAR INSTRUMENT",VIOLET)
         ):
             right=DATA_X if col==0 else COL
-            fill(cr,col*CW,row*CH+7,(right-col)*CW,1,ink)
+            self.rule(cr,col*CW,row*CH+7,(right-col)*CW,1,ink)
             fill(cr,(col+2)*CW,row*CH,(len(label)+2)*CW,CH,CANVAS)
             text(cr,col+3,row,label,GOLD)
         self.top_instruments(cr)
         cr.restore()
+        if self.goodnight_capture:
+            return
         self.draw_count+=1
         if self.draw_count == 3:
             print("CHOP_GUI_READY: three graphical frames painted",flush=True)
@@ -442,6 +543,8 @@ class Shop:
             if self.pixel_corner is not None:
                 try:
                     frame=self.pixel_corner.at(age)
+                    floor=getattr(self.corner_art,"FLOOR",46)
+                    self.pet_focus=(round(frame.x)*3,ROW*CH-(53-floor+11)*3)
                     surface=self.corner_art.render(frame,age)
                     if (surface.get_width(),surface.get_height()) != (408,53):
                         raise ValueError("Unexpected native Corner dimensions")
@@ -480,10 +583,17 @@ class Shop:
         return [title+("\n"+kind if kind else "") for d,title,kind in desk["events"]() if d==day]
 
 class App(Gtk.Application):
-    def __init__(self,smoke=False):
+    def __init__(self,smoke=False,preview=False,shutdown_smoke=False):
         super().__init__(application_id="local.chopshop.Home",flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.smoke=smoke
+        self.preview=preview
+        self.shutdown_smoke=shutdown_smoke
         self.shop=Shop()
+        self.power=None
+        self.manual_preview=False
+        self.goodnight=None
+        self.goodnight_planes=None
+        self.dark_frames=0
 
     def do_activate(self):
         w=Gtk.ApplicationWindow(application=self,title="Chop’s Shop")
@@ -491,7 +601,7 @@ class App(Gtk.Application):
         if os.environ.get('CHOP_POINTER_DISABLED') == '1':
             w.set_cursor_from_name('none')
         pad=Gtk.DrawingArea(); pad.set_focusable(True)
-        pad.set_draw_func(lambda a,cr,x,y:self.shop.paint(cr,x,y))
+        pad.set_draw_func(self.draw_pad)
         corner=Gtk.DrawingArea()
         corner.set_can_target(False)
         corner.set_halign(Gtk.Align.START)
@@ -517,10 +627,120 @@ class App(Gtk.Application):
         w.fullscreen(); w.present();pad.grab_focus()
         GLib.timeout_add(120,self.update)
         GLib.timeout_add(40 if self.shop.pixel_corner is not None else 120,self.update_corner)
-        if self.smoke: GLib.timeout_add(1500,self.verify)
+        if self.smoke:
+            GLib.timeout_add(1500,self.verify)
+        elif self.preview or self.shutdown_smoke:
+            GLib.timeout_add(850,self.start_preview)
+        else:
+            if os.environ.get("CHOP_ENABLE_SHUTDOWN_ANIMATION") == "1":
+                from shop_power import PowerLifecycle
+                self.power=PowerLifecycle(self.begin_power_goodnight,self.release_goodnight,
+                                          self.shop.feeds_quiet,self.cancel_goodnight)
+            if hasattr(GLib, "unix_signal_add") and hasattr(signal, "SIGUSR1"):
+                GLib.unix_signal_add(GLib.PRIORITY_DEFAULT,signal.SIGUSR1,self.preview_on_screen)
+
+    def preview_on_screen(self):
+        if self.goodnight is None:
+            self.manual_preview=True
+            self.start_preview()
+        return True
+
+    def begin_power_goodnight(self):
+        if self.manual_preview:
+            self.cancel_goodnight()
+            self.manual_preview=False
+        self.begin_goodnight()
+
+    def start_preview(self):
+        self.begin_goodnight()
+        serial=self.goodnight
+        def release_if_current():
+            if self.goodnight is serial:
+                self.release_goodnight()
+            return False
+        GLib.timeout_add(3650,release_if_current)
+        return False
+
+    def begin_goodnight(self):
+        if self.goodnight is not None:
+            return False
+        if self.shop.active_pop:
+            self.shop.active_pop.popdown()
+        self.shop.pause_feeds()
+        self.goodnight=goodbye.Timing(time.monotonic())
+        self.goodnight_planes=None
+        self.dark_frames=0
+        self.corner.set_visible(False)
+        self.pad.queue_draw()
+        GLib.timeout_add(45,self.capture_goodnight,self.goodnight)
+        GLib.timeout_add(40,self.tick_goodnight,self.goodnight)
+        return False
+
+    def capture_goodnight(self,serial):
+        if self.goodnight is not serial:
+            return False
+        try:
+            self.goodnight_planes=self.shop.shutdown_planes()
+        except (ValueError,OSError,cairo.Error) as exc:
+            # Keep the iris available even if an optional paint layer failed.
+            print(f"GOODNIGHT_CAPTURE_FAILED: {type(exc).__name__}",flush=True)
+        return False
+
+    def release_goodnight(self):
+        if self.goodnight is not None:
+            self.goodnight.release(time.monotonic())
+        return False
+
+    def cancel_goodnight(self):
+        if self.goodnight is not None:
+            self.goodnight=None
+            self.goodnight_planes=None
+            self.shop.resume_feeds()
+            self.corner.set_visible(True)
+            self.pad.queue_draw()
+        return False
+
+    def tick_goodnight(self,serial):
+        if self.goodnight is not serial:
+            return False
+        self.pad.queue_draw()
+        return True
+
+    def draw_pad(self,area,cr,w,h):
+        if w <= 0 or h <= 0:
+            return
+        if self.goodnight is None:
+            self.shop.paint(cr,w,h)
+            return
+        if not self.shop.paint_goodnight(cr,w,h,self.goodnight,self.goodnight_planes):
+            return
+        self.dark_frames+=1
+        if self.dark_frames == 2:
+            # Dispatch outside the draw so the black GTK frame can commit.
+            GLib.timeout_add(20,self.finish_goodnight,self.goodnight)
+
+    def finish_goodnight(self,serial):
+        if self.goodnight is not serial:
+            return False
+        if self.shutdown_smoke:
+            assert self.goodnight_planes and len(self.goodnight_planes[2])>30
+            art,rules,_glyphs=self.goodnight_planes
+            assert any(memoryview(art.get_data())[3::4]), "Empty art plane"
+            assert any(memoryview(rules.get_data())[3::4]), "Empty separator plane"
+            if self.shop.pixel_corner is not None:
+                assert self.shop.corner_painted>3
+            assert self.shop.feeds_quiet()
+            print("GOODNIGHT_SMOKE_OK: captured text/art/rules, live pet, GTK black frame",flush=True)
+            self.quit()
+        elif self.preview or self.manual_preview:
+            self.manual_preview=False
+            self.cancel_goodnight()
+        elif self.power is not None:
+            self.power.dark()
+        return False
 
     def update(self):
-        if self.smoke or self.pad.get_mapped():
+        if self.goodnight is None and (self.smoke or self.pad.get_mapped()):
             try: self.shop.read()
             except (ValueError,OSError): pass
             self.pad.queue_draw()
@@ -549,6 +769,8 @@ class App(Gtk.Application):
         return math.floor((x-(w-COL*CW*k)/2)/(k*CW)),math.floor((y-(h-ROW*CH*k)/2)/(k*CH))
 
     def scrolled(self,controller,dx,dy):
+        if self.goodnight is not None:
+            return True
         event=controller.get_current_event()
         if event:
             try:
@@ -563,6 +785,8 @@ class App(Gtk.Application):
         return True
 
     def key(self,ctl,keyval,keycode,state):
+        if self.goodnight is not None:
+            return True
         if keyval in (Gdk.KEY_Home,Gdk.KEY_End):
             self.shop.scroll=0; self.shop.update_log_layer();self.pad.queue_draw()
             return True
@@ -586,6 +810,8 @@ class App(Gtk.Application):
         self.shop.active_pop=p;p.popup()
 
     def clicked(self,gest,n,x,y):
+        if self.goodnight is not None:
+            return
         col,row=self.point(x,y)
         if col<LOGW and row==0:
             self.shop.scroll=0;self.shop.update_log_layer();self.pad.queue_draw()
@@ -615,9 +841,16 @@ class App(Gtk.Application):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
-    p.add_argument("--smoke",action="store_true")
-    p.add_argument("--check-render",type=Path)
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--smoke",action="store_true")
+    mode.add_argument("--preview-shutdown",action="store_true",
+                      help="Preview the sequence without requesting system power")
+    mode.add_argument("--shutdown-smoke",action="store_true",
+                      help="Verify the shutdown sequence in an isolated graphical session")
+    mode.add_argument("--check-render",type=Path)
     args=p.parse_args()
+    if args.shutdown_smoke:
+        os.environ["CHOP_OFFLINE"]="1"
     if args.check_render:
         s=Shop();image=cairo.ImageSurface(cairo.FORMAT_RGB24,1920,1080)
         cr=cairo.Context(image)
@@ -632,4 +865,4 @@ if __name__=="__main__":
             print("PIXEL_SKY_HEADLESS_OK")
         print("RENDER_OK")
     else:
-        raise SystemExit(App(args.smoke).run([]))
+        raise SystemExit(App(args.smoke,args.preview_shutdown,args.shutdown_smoke).run([]))

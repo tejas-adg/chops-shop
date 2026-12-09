@@ -51,3 +51,20 @@ The stock setting is an explicit comma-separated list of uppercase Yahoo Finance
 Weather, market, closures, and METAR caches are kept below `${XDG_CACHE_HOME:-$HOME/.cache}/chop-shop*`. For a disposable run, set `XDG_CACHE_HOME` to a private scratch directory. You can remove those app-only cache directories after the program exits; your input files and Raspberry Pi OS are independent. Never copy keys, whole home directories, raw Pi backups, or private dashboard content into a public checkout.
 
 Optional flags: `CHOP_ASCII_CORNER=1` and `CHOP_ASCII_SKY=1` select the legacy art within the graphical host. `CHOP_POINTER_DISABLED=1` hides the pointer **in the app**, not OS-wide; leave it unset during a mouse-driven test.
+
+## Optional: opt in to the shutdown animation
+
+First try `CHOP_OFFLINE=1 sh ./run-shop --preview-shutdown` in a graphical session. That is a self-contained preview and never sends a power request. The regular launcher also leaves power integration off.
+
+A kiosk operator who already has working systemd-logind seat management can set `CHOP_ENABLE_SHUTDOWN_ANIMATION=1` in the app's environment. The app runs as the regular user and requests only a **bounded shutdown-delay inhibitor**. It does not initiate a reboot or poweroff itself. Standard authorization and administrator policy still apply to the actual request. Use an orderly power request that respects delay inhibitors; emergency, forced, or immediate paths are not supported animation paths.
+
+The 25-second version needs a corresponding logind delay allowance. If you administer a dedicated kiosk, the [optional example](../examples/logind-chop-shutdown.conf) illustrates a drop-in under `/etc/systemd/logind.conf.d/`:
+
+```ini
+[Login]
+InhibitDelayMaxSec=28s
+```
+
+This is a **system-wide** timeout for delay inhibitors, including other clients and sleep operations. Assess the trade-off first; installing or updating Chop's Shop does not create this file. Apply it according to your distribution's logind reload procedure, then verify the effective `InhibitDelayMaxUSec` and use `systemd-inhibit --list` to check that the regular-user app acquired a shutdown delay. If you do not want to alter logind policy, keep the integration off and use the no-power preview. To roll back, remove the app's opt-in and only the drop-in you created, then reload the policy and relaunch the app. No user database, USB disk or kernel needs changing.
+
+Read [The Last Light in the Shop](shutdown-animation.md) for the timing budget, the failed two-stage handoff, and the live test evidence.
