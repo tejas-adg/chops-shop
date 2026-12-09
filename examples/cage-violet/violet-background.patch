@@ -1,0 +1,43 @@
+--- a/server.h
++++ b/server.h
+@@ -42,6 +42,7 @@
+ 	struct wlr_scene_output_layout *scene_output_layout;
+ 
+ 	struct wlr_scene *scene;
++	struct wlr_scene_rect *shop_background;
+ 	/* Includes disabled outputs; depending on the output_mode
+ 	 * some outputs may be disabled. */
+ 	struct wl_list outputs; // cg_output::link
+--- a/cage.c
++++ b/cage.c
+@@ -401,6 +401,15 @@
+ 		goto end;
+ 	}
+ 
++	/* First scene node: the boot console and the Shop both use #38233c. */
++	const float shop_violet[4] = {56.0f / 255.0f, 35.0f / 255.0f, 60.0f / 255.0f, 1.0f};
++	server.shop_background = wlr_scene_rect_create(&server.scene->tree, 0, 0, shop_violet);
++	if (server.shop_background == NULL) {
++		wlr_log(WLR_ERROR, "Unable to create Shop background");
++		ret = 1;
++		goto end;
++	}
++
+ 	if (linux_dmabuf) {
+ 		wlr_scene_set_linux_dmabuf_v1(server.scene, linux_dmabuf);
+ 	}
+--- a/output.c
++++ b/output.c
+@@ -179,6 +179,12 @@
+ {
+ 	struct cg_server *server = wl_container_of(listener, server, output_layout_change);
+ 
++	if (server->shop_background) {
++		struct wlr_box box;
++		wlr_output_layout_get_box(server->output_layout, NULL, &box);
++		wlr_scene_node_set_position(&server->shop_background->node, box.x, box.y);
++		wlr_scene_rect_set_size(server->shop_background, box.width, box.height);
++	}
+ 	view_position_all(server);
+ 	update_output_manager_config(server);
+ }

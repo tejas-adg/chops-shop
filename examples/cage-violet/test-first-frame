@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+bin="$1"
+renderer="$2"
+expected="$3"
+runtime=$(mktemp -d /tmp/chop-cage-test.XXXXXX)
+export XDG_RUNTIME_DIR="$runtime" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER="$renderer"
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
+timeout 12 "$bin" -s -- sh -c 'sleep 7' > "$runtime/cage.log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :' EXIT
+i=0
+while :; do
+  if WAYLAND_DISPLAY=wayland-0 timeout 1 grim -t ppm "$runtime/frame.ppm" 2>/dev/null; then break; fi
+  i=$((i+1)); if [ "$i" -gt 20 ]; then cat "$runtime/cage.log"; exit 1; fi
+  sleep .1
+done
+python3 - "$runtime/frame.ppm" "$expected" <<'PY'
+import sys
+with open(sys.argv[1], 'rb') as f:
+    assert f.readline().strip() == b'P6'
+    w, h = map(int, f.readline().split())
+    assert f.readline().strip() == b'255'
+    pixels = f.read()
+v = bytes.fromhex(sys.argv[2])
+assert pixels == v * (w*h), (tuple(pixels[:3]), tuple(v), w, h)
+print(f'{w}x{h}, every pixel #{sys.argv[2]} before any client drew')
+PY

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Preserve the packaged compositor when either pinned package changes.
+versions=$(/usr/bin/dpkg-query -W cage libwlroots-0.20 2>/dev/null | /usr/bin/awk '{print $2}' | /usr/bin/paste -sd ' ' -)
+patched=/usr/local/libexec/chop-shop-cage-violet
+if [ "$versions" = '0.3.1-1~bpo13+1+rpt2 0.20.2-1+rpt5' ] && [ -x "$patched" ]; then
+    exec "$patched" "$@"
+fi
+exec /usr/bin/cage "$@"

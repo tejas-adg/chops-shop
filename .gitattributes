@@ -3,3 +3,5 @@ run-shop text eol=lf
 *.py text eol=lf
 *.desktop text eol=lf
 *.bin binary
+examples/cage-violet/** text eol=lf
+examples/cage-violet/*.patch whitespace=-blank-at-eol,-space-before-tab

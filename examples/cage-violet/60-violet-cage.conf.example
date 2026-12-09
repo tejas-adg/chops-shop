@@ -1,0 +1,4 @@
+# Adapt the application command to the existing kiosk service before enabling.
+[Service]
+ExecStart=
+ExecStart=/usr/local/libexec/chop-shop-cage -s -- /absolute/path/to/chops-shop/run-shop

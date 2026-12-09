@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.7 - Violet Before the Stars
+
+- Add an optional patch that makes Cage paint the exact Shop violet before GTK draws, removing the compositor-owned black frame on the reference Pi.
+- Ship a source patch, version-guarded launcher, example kiosk drop-in and headless pixel check. The regular app, pointer behavior and shutdown stay unchanged.
+- Verified against stock Cage offscreen and confirmed on the reference display in a physical power-button test.
+
 ## 1.0.6 - Back to Violet
 
 - Keep the initial dim and diagonal wipe, then hold a translucent spotlight on live Chop rather than closing an opaque iris.
