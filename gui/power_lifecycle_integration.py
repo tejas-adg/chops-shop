@@ -65,8 +65,8 @@ assert events == ["dim"]
 assert not eof(pipes[0])
 allowed = True
 until(lambda: "iris" in events)
-assert not eof(pipes[0]), "Inhibitor must survive until black has been painted"
-power.dark()
+assert not eof(pipes[0]), "Inhibitor must survive until violet has been painted"
+power.final_frame()
 until(lambda: eof(pipes[0]))
 signal(False)
 until(lambda: power.fd is not None and len(pipes) == 2)
@@ -77,7 +77,7 @@ until(lambda: events.count("dim") == 2)
 until(lambda: events.count("iris") == 2)
 assert time.monotonic() - power.started >= sp.RELEASE_DEADLINE
 assert not eof(pipes[1])
-power.dark()
+power.final_frame()
 until(lambda: eof(pipes[1]))
 signal(False)
 until(lambda: power.fd is not None and len(pipes) == 3)

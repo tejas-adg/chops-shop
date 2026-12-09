@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Chop's Shop closing credits: diagonal ink and art wipes, then a live iris."""
+"""Chop's Shop closing credits: diagonal ink and art wipes, then a live spotlight and a violet handoff."""
 import math
 from typing import NamedTuple
 
@@ -12,8 +12,10 @@ ART_LAG = INK_LAG + INK_WINDOW + .18
 ART_WINDOW = 1.32
 IRIS_BEGIN = 20.0
 IRIS_HOLD = 22.35
-MIN_RELEASE = 23.35
-CLOSE = 1.00
+FADE_BEGIN = 23.35
+FADE_END = 27.35
+VIOLET_HOLD = .24
+SPOT_SHADE = .86
 SCRAMBLES = "ABCDEGHKMNPRTVXY234578+=*"
 
 
@@ -40,13 +42,15 @@ class Timing:
         if self.released is None:
             self.released = now
 
-    def close_at(self):
-        if self.released is None:
-            return math.inf
-        return max(MIN_RELEASE, self.released-self.started)
+    def finished(self, age):
+        """Release only after the feed gate and a stable violet hold."""
+        return self.released is not None and age >= max(
+            FADE_END + VIOLET_HOLD, self.released-self.started)
 
-    def dark(self, age):
-        return age >= self.close_at()+CLOSE
+
+def scene_opacity(age):
+    """Flatten the entire lit scene into the undimmed console color."""
+    return 1-ease((age-FADE_BEGIN)/(FADE_END-FADE_BEGIN))
 
 
 class Glyph(NamedTuple):
@@ -166,35 +170,22 @@ def reveal(cr, surface, age, lag, duration, w, h):
     cr.mask(ramp)
 
 
-def iris_radius(age, timing, full, hold):
-    if age < IRIS_BEGIN:
-        return full
-    if age < IRIS_HOLD:
-        return full+(hold-full)*ease((age-IRIS_BEGIN)/(IRIS_HOLD-IRIS_BEGIN))
-    if age < timing.close_at():
-        return hold
-    return hold*(1-ease((age-timing.close_at())/CLOSE))
-
-
-def vignette(cr, w, h, x, y, age, timing):
+def spotlight(cr, w, h, x, y, age):
+    """Narrow translucent lighting around the pet without ever masking black."""
     if age < IRIS_BEGIN:
         return
-    cr.set_source_rgb(0,0,0)
-    if timing.dark(age):
-        cr.paint()
-        return
-    # Pull the camera to the pet, not the pet to the camera.
+    # Move the cone toward the pet as the edge contracts; never move the pet.
     u=ease((age-IRIS_BEGIN)/(IRIS_HOLD-IRIS_BEGIN))
     cx=w/2+(x-w/2)*u
     cy=h/2+(y-h/2)*u
+    scale=min(w/1920,h/1072)
     full=math.hypot(w,h)*.61
-    hold=96*min(w/1920,h/1072)
-    radius=max(.01,iris_radius(age,timing,full,hold))
-    feather=max(.005,min(radius*.72,35*min(w/1920,h/1072)))
+    radius=full+(96*scale-full)*u
+    feather=min(radius*.72,35*scale)
+    if feather <= 0:
+        return
     brush=cairo.RadialGradient(cx,cy,radius-feather,cx,cy,radius)
-    brush.add_color_stop_rgba(0,0,0,0,0)
-    brush.add_color_stop_rgba(.30,0,0,0,.09)
-    brush.add_color_stop_rgba(.70,0,0,0,.80)
-    brush.add_color_stop_rgba(1,0,0,0,1)
+    for stop,alpha in ((0.,0.),(.30,.09),(.70,.80),(1.,1.)):
+        brush.add_color_stop_rgba(stop,0,0,0,alpha*SPOT_SHADE*u)
     cr.set_source(brush)
     cr.paint()

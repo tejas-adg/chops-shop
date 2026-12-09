@@ -62,7 +62,7 @@ First try `CHOP_OFFLINE=1 sh ./run-shop --preview-shutdown` in a graphical sessi
 
 A kiosk operator who already has working systemd-logind seat management can set `CHOP_ENABLE_SHUTDOWN_ANIMATION=1` in the app's environment. The app runs as the regular user and requests only a **bounded shutdown-delay inhibitor**. It does not initiate a reboot or poweroff itself. Standard authorization and administrator policy still apply to the actual request. Use an orderly power request that respects delay inhibitors; emergency, forced, or immediate paths are not supported animation paths.
 
-The 25-second version needs a corresponding logind delay allowance. If you administer a dedicated kiosk, the [optional example](../examples/logind-chop-shutdown.conf) illustrates a drop-in under `/etc/systemd/logind.conf.d/`:
+The closing sequence hands off at about 27.6 seconds and needs a corresponding logind delay allowance. If you administer a dedicated kiosk, the [optional example](../examples/logind-chop-shutdown.conf) illustrates a drop-in under `/etc/systemd/logind.conf.d/`:
 
 ```ini
 [Login]

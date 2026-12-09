@@ -130,9 +130,9 @@ class PowerLifecycle:
             self._drop()
         return GLib.SOURCE_REMOVE
 
-    def dark(self):
-        """Called after GTK has painted the final black frame."""
+    def final_frame(self):
+        """Called after GTK has painted the final violet frames."""
         if not self.preparing:
             return
         self._drop()
-        self._note("black frame painted; handed back to logind")
+        self._note("violet frame painted; handed back to logind")

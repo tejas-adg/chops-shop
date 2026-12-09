@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.6 - Back to Violet
+
+- Keep the initial dim and diagonal wipe, then hold a translucent spotlight on live Chop rather than closing an opaque iris.
+- Blend the lit scene back to the undimmed plum canvas over four seconds. Hold violet briefly and only then release the existing logind delay.
+- Leave the opening, boot configuration and power policy unchanged. Add timing and Cairo regressions for the violet handoff.
+
 ## 1.0.5 - A Light to Land In
 
 - Open on the same plum as the preceding console on the reference Pi. Bring up live stars before the ambient dip and room reveal.

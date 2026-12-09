@@ -442,19 +442,22 @@ class Shop:
                 setattr(self,name,value)
 
     def paint_goodnight(self,cr,width,height,timing,planes,*,age=None):
-        opening=age is not None
-        if not opening:
-            age=time.monotonic()-timing.started
-        if timing.dark(age):
-            cr.set_source_rgb(0,0,0); cr.paint()
-            return True
+        age=time.monotonic()-timing.started if age is None else age
+        opacity=goodbye.scene_opacity(age)
+        cr.set_source_rgb(*CANVAS_RGB)
+        cr.paint()
+        if opacity<=0:
+            return timing.finished(age)
+        if opacity<1:
+            cr.push_group()
+            cr.set_source_rgb(*CANVAS_RGB)
+            cr.paint()
         if not planes:
             self.paint(cr,width,height)
         else:
             w,h=COL*CW,ROW*CH
             scale=min(width/w,height/h)
             xx=(width-w*scale)/2; yy=(height-h*scale)/2
-            cr.set_source_rgb(*CANVAS_RGB); cr.paint()
             cr.save()
             cr.translate(xx,yy); cr.scale(scale,scale)
             self.paint_stars(cr,dt.datetime.now(dt.timezone.utc))
@@ -463,8 +466,8 @@ class Shop:
             goodbye.reveal(cr,art,age,goodbye.ART_LAG,goodbye.ART_WINDOW,w,h)
             goodbye.draw_ink(cr,glyphs,age,w,h)
             cr.restore()
-        # Power-button feedback belongs to shutdown only, not to startup.
-        if not opening:
+        # Hardware-button acknowledgement still precedes (and excludes) Chop.
+        if age<.60:
             cr.set_source_rgba(0,0,0,.15*(1-goodbye.ease((age-.12)/.48)))
             cr.paint()
         self.paint_corner(cr,width,height)
@@ -472,7 +475,10 @@ class Shop:
         scale=min(width/w,height/h)
         xx=(width-w*scale)/2; yy=(height-h*scale)/2
         cx,cy=self.pet_focus
-        goodbye.vignette(cr,width,height,xx+cx*scale,yy+cy*scale,age,timing)
+        goodbye.spotlight(cr,width,height,xx+cx*scale,yy+cy*scale,age)
+        if opacity<1:
+            cr.pop_group_to_source()
+            cr.paint_with_alpha(opacity)
         return False
 
     def paint_opening(self,cr,width,height,cue,planes):
@@ -682,7 +688,7 @@ class App(Gtk.Application):
         self.manual_preview=False
         self.goodnight=None
         self.goodnight_planes=None
-        self.dark_frames=0
+        self.final_frames=0
 
     def do_activate(self):
         w=Gtk.ApplicationWindow(application=self,title="Chop’s Shop")
@@ -816,7 +822,7 @@ class App(Gtk.Application):
         self.shop.pause_feeds()
         self.goodnight=goodbye.Timing(time.monotonic())
         self.goodnight_planes=None
-        self.dark_frames=0
+        self.final_frames=0
         self.corner.set_visible(False)
         self.pad.queue_draw()
         GLib.timeout_add(45,self.capture_goodnight,self.goodnight)
@@ -870,9 +876,9 @@ class App(Gtk.Application):
             return
         if not self.shop.paint_goodnight(cr,w,h,self.goodnight,self.goodnight_planes):
             return
-        self.dark_frames+=1
-        if self.dark_frames == 2:
-            # Dispatch outside the draw so the black GTK frame can commit.
+        self.final_frames+=1
+        if self.final_frames == 2:
+            # Dispatch outside the draw so the violet GTK frame can commit.
             GLib.timeout_add(20,self.finish_goodnight,self.goodnight)
 
     def finish_goodnight(self,serial):
@@ -886,13 +892,13 @@ class App(Gtk.Application):
             if self.shop.pixel_corner is not None:
                 assert self.shop.corner_painted>3
             assert self.shop.feeds_quiet()
-            print("GOODNIGHT_SMOKE_OK: captured text/art/rules, live pet, GTK black frame",flush=True)
+            print("GOODNIGHT_SMOKE_OK: captured text/art/rules, live pet, GTK violet frame",flush=True)
             self.quit()
         elif self.preview or self.manual_preview:
             self.manual_preview=False
             self.cancel_goodnight()
         elif self.power is not None:
-            self.power.dark()
+            self.power.final_frame()
         return False
 
     def update(self):

@@ -1,4 +1,7 @@
+import os
+from pathlib import Path
 import unittest
+from unittest.mock import patch
 import cairo
 import shop_goodnight as s
 
@@ -18,16 +21,20 @@ class Goodnight(unittest.TestCase):
 
     def test_delay_and_hold(self):
         t=s.Timing(20)
-        self.assertFalse(t.dark(1000))
+        self.assertFalse(t.finished(1000))
         t.release(21)
         t.release(40)
-        self.assertEqual(t.close_at(),s.MIN_RELEASE)
-        self.assertAlmostEqual(t.close_at()-s.IRIS_HOLD,1.0)
-        self.assertFalse(t.dark(24.34))
-        self.assertTrue(t.dark(24.36))
+        self.assertEqual(t.released,21)
+        self.assertFalse(t.finished(27.35))
+        self.assertTrue(t.finished(27.60))
         late=s.Timing(20)
-        late.release(47)
-        self.assertEqual(late.close_at(),27)
+        late.release(47.8)
+        self.assertFalse(late.finished(27.60))
+        self.assertTrue(late.finished(27.81))
+        self.assertEqual(s.scene_opacity(s.FADE_BEGIN),1)
+        self.assertAlmostEqual(s.scene_opacity((s.FADE_BEGIN+s.FADE_END)/2),.5)
+        self.assertEqual(s.scene_opacity(s.FADE_END),0)
+        self.assertLess(s.FADE_END+s.VIOLET_HOLD,28)
 
     def test_mask_and_iris_sample_real_cairo(self):
         w,h=240,134
@@ -38,13 +45,43 @@ class Goodnight(unittest.TestCase):
         s.reveal(cr,plane,.90,.08,.11,w,h)
         self.assertEqual(at(image,w-2,2),(0,0,0,0))
         self.assertEqual(at(image,2,h-2),(255,255,255,255))
-        t=s.Timing(20)
-        s.vignette(p,w,h,180,108,22.7,t)
+        s.spotlight(p,w,h,180,108,22.7)
         self.assertEqual(at(plane,180,108),(255,255,255,255))
-        self.assertEqual(at(plane,5,5),(0,0,0,255))
-        t.release(24)
-        s.vignette(p,w,h,180,108,24.40,t)
-        self.assertEqual(at(plane,180,108),(0,0,0,255))
+        self.assertTrue(20<at(plane,5,5)[0]<60)
+
+    def test_violet_final_frame_and_ambient_recovery(self):
+        os.environ.setdefault("CHOP_CORE", str(Path(__file__).resolve().parents[1]/"core"))
+        with patch.dict(os.environ,{"CHOP_OFFLINE":"1"}):
+            from app import Shop
+            from shop_theme import CANVAS_RGB
+            shop=Shop()
+            timing=s.Timing(0)
+            timing.release(1)
+            w,h=240,134
+            art=cairo.ImageSurface(cairo.FORMAT_ARGB32,1920,1072)
+            planes=(art,art,())
+            def corner(cr,width,height):
+                cr.set_source_rgb(1,.8,.3); cr.rectangle(174,102,12,12); cr.fill()
+                shop.pet_focus=(1440,864)
+            shop.paint_corner=corner
+            def render(t):
+                pic=cairo.ImageSurface(cairo.FORMAT_ARGB32,w,h)
+                done=shop.paint_goodnight(cairo.Context(pic),w,h,timing,planes,age=t)
+                return pic,done
+            base=cairo.ImageSurface(cairo.FORMAT_ARGB32,1,1)
+            c=cairo.Context(base); c.set_source_rgb(*CANVAS_RGB); c.paint()
+            violet=at(base,0,0)
+            hold,_=render(23.35)
+            mid,_=render(25.35)
+            near,_=render(26.9)
+            self.assertLess(sum(at(hold,5,5)),sum(at(mid,5,5)))
+            self.assertLess(sum(at(mid,5,5)),sum(at(near,5,5)))
+            self.assertGreater(sum(at(hold,180,108)),sum(at(mid,180,108)))
+            just,_=render(27.35)
+            final,done=render(27.60)
+            self.assertTrue(done)
+            self.assertEqual(bytes(final.get_data()),bytes(just.get_data()))
+            self.assertEqual(bytes(final.get_data()),bytes(violet)*(w*h))
 
     def test_glyph_recording_keeps_transform_and_writes_only_ink_plane(self):
         pic=cairo.ImageSurface(cairo.FORMAT_ARGB32,240,134)
