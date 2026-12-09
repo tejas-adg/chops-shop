@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.8 - The Workbench Live Link
+
+- Add an optional loopback WebSocket over OpenSSH forwarding for local Workbench notes.
+- Reconnect, retry pending notes, and acknowledge writes to the existing RAM-only Workbench. No changes to the dashboard or boot animation.
+- Verify that the Acer reconnects and a note lands once after a deliberately interrupted tunnel.
+
 ## 1.0.7 - Violet Before the Stars
 
 - Add an optional patch that makes Cage paint the exact Shop violet before GTK draws, removing the compositor-owned black frame on the reference Pi.

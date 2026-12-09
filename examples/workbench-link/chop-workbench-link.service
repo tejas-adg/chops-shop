@@ -1,0 +1,20 @@
+[Unit]
+Description=Chop's Shop local Workbench WebSocket
+After=systemd-tmpfiles-setup.service
+
+[Service]
+Type=simple
+User=chopdot
+Environment=CHOP_LINK_TOKEN_FILE=/etc/chop-workbench-link/token
+ExecStart=/usr/bin/python3 /usr/local/libexec/chop-workbench-link.py
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run/chop-shop-workbench
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
