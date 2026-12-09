@@ -5,7 +5,7 @@ center, the floor is y=46, a free ball's position is its center. A carried ball
 belongs to the dog's mouth socket rather than being a second free sprite.
 """
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import product
 import math
 import random
@@ -79,6 +79,13 @@ def lerp(a, b, u):
 def sign(x):
     return -1 if x < 0 else 1
 
+# One-way startup edges graft onto an already selected valid ambient beat.
+ARRIVAL_DROP = 2.13
+ARRIVAL_TOUCH = 3.15
+ARRIVAL_END = 3.77
+ARRIVAL_EDGES = ("offstage", "drop", "land")
+
+
 @dataclass(frozen=True)
 class Frame:
     x: float
@@ -93,6 +100,9 @@ class Frame:
     mouth_ball: bool = False
     radio_on: bool = False
     curtain_open: bool = True
+    arrival: str = ""
+    fall_progress: float = 1.
+    squash: float = 0.
 
 @dataclass(frozen=True)
 class Beat:
@@ -480,7 +490,7 @@ class Scene:
     ambient beat or patrol stride. Its remaining beats keep their own room
     state and timing. Explicit demos still start at their scripted beginning.
     """
-    def __init__(self, seed=None, demo=None, *, random_start=False):
+    def __init__(self, seed=None, demo=None, *, random_start=False, startup_arrival=False):
         self.rng=random.Random(seed)
         self._queue=deque()
         self._builder=RouteBuilder(HOME,1,INITIAL_PROPS,True,(89.,GROUND_BALL))
@@ -503,8 +513,30 @@ class Scene:
                 self._forced.extend(demo)
             else:
                 raise ValueError("unknown route")
-        if random_start and demo is None:
+        self._arrival = startup_arrival and demo is None
+        self._arrival_goal = None
+        if (random_start or self._arrival) and demo is None:
             self._enter_live_route()
+        if self._arrival:
+            self._arrival_goal = self._queue[0].frame(-self._start, 0.)
+
+    def skip_arrival(self):
+        """Skip the startup-only prologue when an actual shutdown interrupts it."""
+        if self._arrival_goal is not None and self._age < 0:
+            self._arrival = False
+
+    def _arrival_frame(self, age):
+        goal = self._arrival_goal
+        if age < ARRIVAL_DROP:
+            return replace(goal, arrival="offstage", fall_progress=0.)
+        if age < ARRIVAL_TOUCH:
+            t=(age-ARRIVAL_DROP)/(ARRIVAL_TOUCH-ARRIVAL_DROP)
+            return replace(goal, arrival="drop", fall_progress=t**1.7,
+                           squash=-.07*math.sin(math.pi*t))
+        t=(age-ARRIVAL_TOUCH)/(ARRIVAL_END-ARRIVAL_TOUCH)
+        # A quick squash, small rebound, then the exact ambient pose.
+        squash=.27*(1-t)**2*math.cos(2*math.pi*t)
+        return replace(goal, arrival="land", squash=squash)
 
     def _enter_live_route(self):
         activity, detail = self.rng.choice(AMBIENT_ENTRY_BEATS)
@@ -567,6 +599,14 @@ class Scene:
 
     def at(self, age):
         age=float(age)
+        if not math.isfinite(age) or age < 0:
+            raise ValueError("age must be finite and nonnegative")
+        if self._arrival:
+            if age < ARRIVAL_END:
+                if self._age >= 0:
+                    raise ValueError("cannot rewind into the opening")
+                return self._arrival_frame(age)
+            age -= ARRIVAL_END
         if not math.isfinite(age) or age<0 or age<self._age:
             raise ValueError("age must be finite, nonnegative, and monotonic")
         self._age=age

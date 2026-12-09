@@ -98,7 +98,7 @@ class Shop:
             try:
                 import pixel_corner_art
                 from pixel_corner_motion import Scene
-                self.pixel_corner = Scene(random_start=random_corner_start)
+                self.pixel_corner = Scene(random_start=random_corner_start,startup_arrival=random_corner_start)
                 self.corner_art = pixel_corner_art
             except Exception as e:
                 print(f"Pixel Corner unavailable; ASCII retained: {type(e).__name__}",flush=True)
@@ -475,6 +475,78 @@ class Shop:
         goodbye.vignette(cr,width,height,xx+cx*scale,yy+cy*scale,age,timing)
         return False
 
+    def paint_opening(self,cr,width,height,cue,planes):
+        # The console and the first compositor frame use the same violet.
+        cr.set_source_rgb(*CANVAS_RGB)
+        cr.paint()
+        w,h=COL*CW,ROW*CH
+        scale=min(width/w,height/h)
+        xx=(width-w*scale)/2
+        yy=(height-h*scale)/2
+        full_corner=cue.room>=1 and not cue.dim
+        cr.save()
+        cr.translate(xx,yy)
+        cr.scale(scale,scale)
+        if cue.stars>0:
+            if cue.stars<1:
+                cr.push_group()
+            self.paint_stars(cr,dt.datetime.now(dt.timezone.utc))
+            if cue.stars<1:
+                cr.pop_group_to_source()
+                cr.paint_with_alpha(cue.stars)
+        if cue.show_panels:
+            art,rules,glyphs=planes
+            age=cue.wipe_age
+            goodbye.reveal(cr,rules,age,.08,.27,w,h)
+            goodbye.reveal(cr,art,age,goodbye.ART_LAG,goodbye.ART_WINDOW,w,h)
+            goodbye.draw_ink(cr,glyphs,age,w,h)
+        cr.restore()
+        if full_corner:
+            self.paint_corner(cr,width,height)
+            return
+        frame=None
+        if self.pixel_corner is not None and cue.room>0:
+            frame=self.pixel_corner.at(cue.elapsed)
+            cr.save()
+            cr.translate(xx, yy+(h-53*3)*scale)
+            cr.scale(scale*3,scale*3)
+            surf=self.corner_art.render(frame,cue.elapsed,include_dog=not frame.arrival)
+            cr.set_source_surface(surf,0,0)
+            cr.get_source().set_filter(cairo.FILTER_NEAREST)
+            cr.paint_with_alpha(cue.room)
+            cr.restore()
+        arriving=frame is not None and frame.arrival in ("drop","land")
+        if arriving:
+            top=yy+(h-53*3)*scale
+            step=3*scale
+            max_lift=top/step+self.corner_art.FLOOR+9
+            lift=max_lift*(1-frame.fall_progress)
+            cx=xx+round(frame.x)*step
+            cy=top+(self.corner_art.FLOOR-round(lift)-12)*step
+        if cue.dim>0:
+            if arriving:
+                # The opening light rides with the same snapped sprite
+                # coordinates. Both ends of the gradient converge to zero
+                # as the room light comes up; there is no halo to turn off.
+                # Fade its edge in as the dog emerges from above the viewport.
+                strength=goodbye.ease(min(1., max(0., (cy/scale+51)/75)))
+                edge=cue.dim
+                inner=edge*(1-.92*strength)
+                glow=cairo.RadialGradient(cx,cy,0.,cx,cy,132*scale)
+                for stop,blend in ((0.,0.),(.28,0.),(.47,.14),(.66,.50),(.85,.89),(1.,1.)):
+                    glow.add_color_stop_rgba(stop,0,0,0,inner+(edge-inner)*blend)
+                cr.set_source(glow)
+            else:
+                cr.set_source_rgba(0,0,0,cue.dim)
+            cr.paint()
+        if arriving:
+            cr.save()
+            cr.translate(xx,top)
+            cr.scale(step,step)
+            self.corner_art.draw_arriving_dog(cr,frame,cue.elapsed,lift)
+            cr.restore()
+            self.opening_drop_frames=getattr(self,"opening_drop_frames",0)+1
+
     def paint(self,cr,width,height):
         if width <= 0 or height <= 0:
             return
@@ -695,6 +767,7 @@ class App(Gtk.Application):
         if self.startup_smoke:
             assert self.opening_frames>25 and len(self.opening_planes[2])>30
             assert self.shop.pixel_corner is not None and self.shop.corner_painted>25
+            assert self.shop.opening_drop_frames>12
         self.clear_opening()
         self.corner.set_visible(True)
         self.update_corner()
@@ -705,7 +778,7 @@ class App(Gtk.Application):
 
     def verify_opening(self):
         assert self.shop.draw_count>0 and self.corner.get_mapped()
-        print("OPENING_SMOKE_OK: reversed planes, living Chop, normal dashboard",flush=True)
+        print("OPENING_SMOKE_OK: violet, stars, live arrival, reversed content planes, normal dashboard",flush=True)
         self.quit()
         return False
 
@@ -734,6 +807,9 @@ class App(Gtk.Application):
     def begin_goodnight(self):
         if self.goodnight is not None:
             return False
+        if self.opening is not None or self.opening_pending:
+            if self.shop.pixel_corner is not None:
+                self.shop.pixel_corner.skip_arrival()
         self.clear_opening()
         if self.shop.active_pop:
             self.shop.active_pop.popdown()
@@ -781,12 +857,12 @@ class App(Gtk.Application):
         if w <= 0 or h <= 0:
             return
         if self.opening_pending:
-            cr.set_source_rgb(0,0,0)
+            cr.set_source_rgb(*CANVAS_RGB)
             cr.paint()
             return
         if self.opening is not None:
-            _, age=self.opening.frame(time.monotonic())
-            self.shop.paint_goodnight(cr,w,h,self.opening.timing,self.opening_planes,age=age)
+            cue=self.opening.frame(time.monotonic())
+            self.shop.paint_opening(cr,w,h,cue,self.opening_planes)
             self.opening_frames+=1
             return
         if self.goodnight is None:

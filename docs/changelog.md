@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.5 - A Light to Land In
+
+- Open on the same plum as the preceding console on the reference Pi. Bring up live stars before the ambient dip and room reveal.
+- Add startup-only drop and landing states to Chop's animation graph. His feathered spotlight follows the falling sprite and has no contrast left when the ambient light returns.
+- Keep the existing reverse artwork/ink/divider wipe, shutdown dim, iris, and power handoff. The portable package does not install the home Pi's console configuration or boot services.
+- Add seeded continuity and Cairo pixel tests for the entrance, alongside the no-reboot GTK smoke test.
+
 ## 1.0.4 - The Shop Wakes Up
 
 - The GUI opens with a spotlight on live Chop, reveals his room and the stars, and then rebuilds the dashboard from bottom left to top right: artwork, scrambled-to-crisp text, then dividers.

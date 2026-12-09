@@ -54,7 +54,7 @@ Optional flags: `CHOP_ASCII_CORNER=1` and `CHOP_ASCII_SKY=1` select the legacy a
 
 ## GUI opening
 
-Normal GUI startup plays the roughly 24-second opening. Set `CHOP_SKIP_OPENING=1` to open the full dashboard immediately. In a graphical session, `sh ./run-shop --startup-smoke` runs the opening offline, makes no power requests, and exits after printing `OPENING_SMOKE_OK`. See [The Shop Wakes Up](startup-animation.md) for a disposable Wayland test.
+Normal GUI startup plays the roughly 24-second opening, including the star fade, tracked spotlight, and Chop's arrival. Set `CHOP_SKIP_OPENING=1` to open the full dashboard immediately. In a graphical session, `sh ./run-shop --startup-smoke` runs the opening offline, makes no power requests, and exits after printing `OPENING_SMOKE_OK`. See [A Light to Land In](startup-animation.md) for a disposable Wayland test.
 
 ## Optional: opt in to the shutdown animation
 

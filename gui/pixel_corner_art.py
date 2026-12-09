@@ -300,7 +300,7 @@ _DIM_TAN = "81503f"
 _COLLAR = "9b69ba"
 
 
-def _dog(cr,x,facing,pose,phase,detail,mouth,age):
+def _dog(cr,x,facing,pose,phase,detail,mouth,age,*,lift=0.,squash=0.,arrival=""):
     pi2=2*pi
     osc=sin(pi2*phase)
     step=int(phase*8)%8
@@ -317,10 +317,16 @@ def _dog(cr,x,facing,pose,phase,detail,mouth,age):
     if pose == "toss": gy = -round(3*sin(pi*phase))
     if pose in {"shake","shiver"}: gy -= int(osc>.4)
     if pose=="stretch": gy=1
-    _shadow(cr,round(x),47,37 if asleep or pose=="stretch" else 30)
+    if not arrival:
+        _shadow(cr,round(x),47,37 if asleep or pose=="stretch" else 30)
     cr.save()
-    cr.translate(round(x),FLOOR)
-    cr.scale(-1 if facing<0 else 1,1)
+    cr.translate(round(x),FLOOR-round(lift))
+    cr.scale((-1 if facing<0 else 1)*(1+.35*squash),1-squash)
+    if arrival=="drop":
+        # Slight drift of the silhouette, feet dangling until touchdown.
+        for i in range(4):
+            feet[i]=max(-1,feet[i]-1)
+
     if asleep:
         rise=int(sin(age*1.6)>.05)
         _p(cr,[(-18,-3),(-17,-7),(-13,-10-rise),(-5,-13-rise),(4,-12-rise),
@@ -641,7 +647,13 @@ def _mirror(cr, detail, phase):
         _r(cr,264,12,1,1,"c29585")
 
 
-def render(frame, age):
+def draw_arriving_dog(cr,frame,age,lift):
+    """Paint just the airborne/landing character; caller owns viewport clip."""
+    _dog(cr,frame.x,frame.facing,frame.pose,frame.phase,frame.detail,
+         frame.mouth_ball,age,lift=lift,squash=frame.squash,arrival=frame.arrival)
+
+
+def render(frame, age, *, include_dog=True):
     """Return a nearest-neighbor RGB24 surface; no I/O or shared state."""
     age=float(age)
     s=cairo.ImageSurface(cairo.FORMAT_RGB24,W,H)
@@ -673,8 +685,11 @@ def render(frame, age):
         _ball(cr,bx,by,age)
     x=float(_get(frame,"x",50))
     face=_get(frame,"facing",1)
-    _dog(cr,x,face,_get(frame,"pose","stand"),phase,detail,_get(frame,"mouth_ball",False),age)
-    _play_fx(cr,x,face,detail,phase,age)
+    if include_dog:
+        _dog(cr,x,face,_get(frame,"pose","stand"),phase,detail,_get(frame,"mouth_ball",False),age)
+        _play_fx(cr,x,face,detail,phase,age)
+    elif _get(frame,"arrival","") == "land":
+        _shadow(cr,round(x),47,30)
     _splash(cr,bowl,_get(frame,"splash",None))
     s.flush()
     return s

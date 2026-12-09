@@ -1,73 +1,82 @@
-"""Regression checks for the nominal, exact reverse of the closing curtain."""
+"""Regression coverage for the v1.0.5 startup cues and spotlight."""
+import os
+from pathlib import Path
+import sys
 import unittest
+from unittest.mock import patch
 
 import cairo
 
-import shop_goodnight as goodbye
+from pixel_corner_motion import Scene, ARRIVAL_DROP, ARRIVAL_TOUCH, ARRIVAL_END
 from shop_hello import Opening
 
 
 class OpeningTests(unittest.TestCase):
-    def setUp(self):
-        self.opening = Opening(started=100.0)
+    def test_cue_order_and_zero_contrast_at_sweep(self):
+        opening = Opening(started=0)
+        self.assertEqual(opening.frame(-1), opening.frame(0))
+        self.assertEqual(opening.frame(0).stars, 0)
+        self.assertEqual(opening.frame(1.66).stars, 1)
+        self.assertEqual(opening.frame(1.66).dim, 0)
+        self.assertGreater(opening.frame(2.10).dim, .90)
+        self.assertGreater(opening.frame(2.62).dim, opening.frame(3.02).dim)
+        self.assertFalse(opening.frame(ARRIVAL_END).show_panels)
+        self.assertEqual(opening.frame(opening.sweep_at).room, 1)
+        self.assertEqual(opening.frame(opening.sweep_at).dim, 0)
+        self.assertTrue(opening.frame(opening.sweep_at).show_panels)
+        self.assertEqual(opening.frame(100).wipe_age, 0)
+        self.assertTrue(opening.done(100))
 
-    def age(self, elapsed):
-        return self.opening.frame(self.opening.started + elapsed)[1]
+    def test_fall_lands_in_the_selected_ambient_pose(self):
+        for seed in range(300):
+            scene = Scene(seed=seed, startup_arrival=True)
+            ref = Scene(seed=seed, random_start=True)
+            goal = ref.at(0)
+            frames = [scene.at(t) for t in (0, ARRIVAL_DROP, 2.65, ARRIVAL_TOUCH, ARRIVAL_END-1e-6)]
+            self.assertEqual([f.arrival for f in frames], ["offstage","drop","drop","land","land"])
+            self.assertTrue(all(f.x==goal.x and f.props==goal.props for f in frames))
+            self.assertTrue(0 < frames[2].fall_progress < 1)
+            self.assertEqual(frames[3].fall_progress, 1)
+            self.assertAlmostEqual(frames[-1].squash, 0)
+            self.assertEqual(scene.at(ARRIVAL_END), goal)
+            self.assertEqual(scene.at(ARRIVAL_END+.125), ref.at(.125))
 
-    def test_time_reverses_and_clamps(self):
-        self.assertEqual(self.opening.duration, goodbye.MIN_RELEASE + goodbye.CLOSE)
-        self.assertEqual(self.opening.frame(99.0), (0.0, self.opening.duration))
-        self.assertEqual(self.opening.frame(101.0)[0], 1.0)
-        self.assertAlmostEqual(self.age(1.0), goodbye.MIN_RELEASE)
-        self.assertEqual(self.opening.frame(200.0), (self.opening.duration, 0.0))
-        self.assertTrue(self.opening.done(200.0))
-        self.assertFalse(self.opening.done(101.0))
+    def test_power_event_can_interrupt_arrival(self):
+        scene = Scene(seed=13, startup_arrival=True)
+        self.assertEqual(scene.at(2.6).arrival, "drop")
+        scene.skip_arrival()
+        self.assertFalse(scene.at(2.6).arrival)
 
-    def test_iris_uncloses_holds_then_opens(self):
-        timing = self.opening.timing
-        reveal = self.opening.duration - goodbye.IRIS_HOLD
-        end = self.opening.duration - goodbye.IRIS_BEGIN
-        full, hold = 1000.0, 96.0
-        radius = lambda elapsed: goodbye.iris_radius(self.age(elapsed), timing, full, hold)
-        self.assertTrue(timing.dark(self.age(0.0)))
-        self.assertAlmostEqual(radius(0.0), 0.0)
-        self.assertGreater(radius(.5), 0.0)
-        self.assertLess(radius(.5), hold)
-        self.assertAlmostEqual(radius(goodbye.CLOSE + .01), hold)
-        self.assertAlmostEqual(radius(reveal - .01), hold)
-        self.assertGreater(radius((reveal + end) / 2), hold)
-        self.assertAlmostEqual(radius(end + .01), full)
-
-    def test_art_ink_rules_reverse_in_that_order(self):
-        duration = self.opening.duration
-        starts = (
-            duration - goodbye.WAVE - goodbye.ART_LAG - goodbye.ART_WINDOW,
-            duration - goodbye.WAVE - goodbye.INK_LAG - goodbye.INK_WINDOW,
-            duration - goodbye.WAVE - .08 - .27,  # the compositor’s rule mask
-        )
-        self.assertLess(starts[0], starts[1])  # art before glyphs
-        self.assertLess(starts[1], starts[2])  # glyphs before rules
-        self.assertGreater(starts[0], duration - goodbye.IRIS_BEGIN)
-
-    def test_art_first_peeks_through_at_lower_left(self):
-        w, h = 128, 64
-        art = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
-        cr = cairo.Context(art)
-        cr.set_source_rgb(1, 1, 1)
-        cr.paint()
-        frame = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
-        goodbye.reveal(
-            cairo.Context(frame), art, self.age(6.0),
-            goodbye.ART_LAG, goodbye.ART_WINDOW, w, h,
-        )
-        frame.flush()
-        data = frame.get_data()
-        def pixel(x, y):
-            # Compare all channels, independent of native ARGB32 endianness.
-            offset = y * frame.get_stride() + x * 4
-            return sum(data[offset:offset + 4])
-        self.assertGreater(pixel(2, h - 3), 0)
-        self.assertEqual(pixel(w - 3, 2), 0)
+    def test_spotlight_tracks_real_pixels_and_background_recovers(self):
+        os.environ.setdefault("CHOP_CORE", str(Path(__file__).resolve().parents[1]/"core"))
+        with patch.dict(os.environ, {"CHOP_OFFLINE": "1"}):
+            from app import Shop
+            shop = Shop(random_corner_start=True)
+            shop.pixel_corner = Scene(seed=13,startup_arrival=True)
+            test_scene = Scene(seed=13,startup_arrival=True)
+            planes = shop.shutdown_planes()
+            opening = Opening(started=0)
+            def render(t):
+                surface = cairo.ImageSurface(cairo.FORMAT_RGB24,960,540)
+                shop.paint_opening(cairo.Context(surface),960,540,opening.frame(t),planes)
+                surface.flush()
+                def pixel(x,y):
+                    i=int(y)*surface.get_stride()+int(x)*4
+                    buf=surface.get_data()
+                    return tuple(buf[i+j] for j in ((2,1,0) if sys.byteorder=="little" else (1,2,3)))
+                return pixel
+            self.assertEqual(render(0)(950,20),(56,35,60))
+            distant=[]
+            for t in (2.62,2.87,3.02):
+                f=test_scene.at(t)
+                x=round(f.x)*1.5
+                floor=525.5
+                y=floor-round((floor/1.5+9)*(1-f.fall_progress))*1.5-18
+                pixel=render(t)
+                far=sum(pixel(950,y))
+                self.assertGreater(sum(pixel(x+44,y)),far)
+                distant.append(far)
+            self.assertEqual(distant, sorted(set(distant)))
 
 
 if __name__ == "__main__":
