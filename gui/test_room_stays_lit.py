@@ -88,8 +88,8 @@ class ReleaseTest(unittest.TestCase):
         channel=3 if sys.byteorder=="little" else 0
         alpha=[wall.get_data()[y*wall.get_stride()+channel] for y in range(H)]
         self.assertEqual(alpha[:2],[0,0])
-        self.assertGreater(alpha[5],0)
-        self.assertLess(alpha[5],128)
+        self.assertGreater(alpha[4],0)
+        self.assertLess(alpha[4],128)
         self.assertEqual(alpha[SKY_FADE_ROWS-1:],[255]*(H-SKY_FADE_ROWS+1))
         self.assertEqual(alpha,sorted(alpha))
 
@@ -108,7 +108,7 @@ class ReleaseTest(unittest.TestCase):
             star=cairo.ImageSurface(cairo.FORMAT_ARGB32,width//3+1,height//3+1)
             if stars_on:
                 glow=cairo.Context(star);glow.set_source_rgb(1.,1.,1.)
-                for row in (0,5,9,SKY_FADE_ROWS+1):
+                for row in (0,5,SKY_FADE_ROWS-3,SKY_FADE_ROWS+1):
                     glow.rectangle(4,(top+row*3+1)//3,1,1)
                 glow.fill()
             with patch.object(shared_stars,"_frame",return_value=star):
@@ -125,6 +125,6 @@ class ReleaseTest(unittest.TestCase):
             ix=y*a.get_stride()+13*4
             return max(int(p)-int(q) for p,q in zip(b.get_data()[ix:ix+3],a.get_data()[ix:ix+3]))
         self.assertGreater(diff(0),diff(5))
-        self.assertGreater(diff(5),diff(9))
-        self.assertGreater(diff(9),0)
+        self.assertGreater(diff(5),diff(SKY_FADE_ROWS-3))
+        self.assertGreater(diff(SKY_FADE_ROWS-3),0)
         self.assertEqual(diff(SKY_FADE_ROWS+1),0)

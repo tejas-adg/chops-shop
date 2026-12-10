@@ -12,7 +12,7 @@ from afterglow_display import X as DISPLAY_X, draw_shell, draw_signal, draw_exit
 W, H = 408, 53
 FLOOR = 46
 TOP_WALL_BAND = 3
-SKY_FADE_ROWS = 12
+SKY_FADE_ROWS = 10
 _DEFAULTS = {"bowl": 235, "lamp": 303, "plant": 382}
 
 

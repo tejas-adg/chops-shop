@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 - Starlight at the Seam
+
+The real moving starfield now continues under the upper wall of Chop's Corner. The final ramp is ten native rows instead of twelve in rehearsal, with two clear rows at the top; furniture and the lower wall stay opaque.
+
 ## 1.0.10 - A Soft Edge
 
 Chop's Corner now fades upward into the dashboard sky across the existing three-pixel top band. The rest of the room is unchanged.
