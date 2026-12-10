@@ -449,9 +449,8 @@ class Shop:
     def paint_stars(self,cr,now):
         edge=CORNER_Y*CH
         if self.pixel_corner is not None:
-            # Let the existing sky continue behind the three translucent rows
-            # of the room, but nowhere into the opaque part of the Corner.
-            edge=max(edge,ROW*CH-(self.corner_art.H-self.corner_art.TOP_WALL_BAND)*3)
+            # Reuse the same moving stars behind the whole wall's soft edge.
+            edge=max(edge,ROW*CH-(self.corner_art.H-self.corner_art.SKY_FADE_ROWS)*3)
         shared_stars.paint(cr,orbits["STARS"],COL*CW,ROW*CH,WW*CW,edge,now.timestamp()-946728000)
 
     def shutdown_planes(self, opening_seed=None):

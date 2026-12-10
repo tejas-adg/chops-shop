@@ -12,6 +12,7 @@ from afterglow_display import X as DISPLAY_X, draw_shell, draw_signal, draw_exit
 W, H = 408, 53
 FLOOR = 46
 TOP_WALL_BAND = 3
+SKY_FADE_ROWS = 12
 _DEFAULTS = {"bowl": 235, "lamp": 303, "plant": 382}
 
 
@@ -60,15 +61,20 @@ def _shadow(cr,x,y,w,deep=False):
 def _room():
     s=cairo.ImageSurface(cairo.FORMAT_ARGB32,W,H)
     cr=_ctx(s)
-    # Keep the trim's color and geometry, but fade its coverage toward the sky.
-    for y in range(TOP_WALL_BAND):
-        cr.set_source_rgba(*_ink("38233c"),y/(TOP_WALL_BAND-1))
-        cr.rectangle(0,y,W,1)
-        cr.fill()
-    for y,h,c in [(TOP_WALL_BAND,5,"302039"),(8,8,"2b1d34"),(16,8,"271b30"),
-                  (24,6,"23182c"),(30,1,"392642"),(31,9,"26182e"),(40,1,"352340"),
-                  (41,2,"1d1226"),(43,3,"38273d"),(46,7,"312136")]:
-        _r(cr,0,y,W,h,c)
+    # Apply coverage to the wall only. The live sky is composited underneath,
+    # and the foreground artwork is still drawn at its original opacity.
+    for top,h,c in [(0,TOP_WALL_BAND,"38233c"),(TOP_WALL_BAND,5,"302039"),
+                    (8,8,"2b1d34"),(16,8,"271b30"),(24,6,"23182c"),
+                    (30,1,"392642"),(31,9,"26182e"),(40,1,"352340"),
+                    (41,2,"1d1226"),(43,3,"38273d"),(46,7,"312136")]:
+        end=top+h
+        for y in range(top,min(end,SKY_FADE_ROWS)):
+            u=max(0.,(y-1)/(SKY_FADE_ROWS-2))
+            cr.set_source_rgba(*_ink(c),u*u*(3.-2.*u))
+            cr.rectangle(0,y,W,1)
+            cr.fill()
+        start=max(top,SKY_FADE_ROWS)
+        _r(cr,0,start,W,end-start,c)
     for x in range(4,W,16):
         _r(cr,x,34,1,5,"2d1e35")
         _r(cr,x+1,34,1,1,"26182e")

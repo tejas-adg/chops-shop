@@ -78,19 +78,53 @@ class ReleaseTest(unittest.TestCase):
 
 
     @unittest.skipIf(cairo is None,"requires the system GTK and Cairo bindings")
-    def test_corner_fade_is_limited_to_the_top_wall_band(self):
+    def test_live_star_pixels_are_visible_through_the_wall_edge(self):
+        from pixel_corner_art import W, H, SKY_FADE_ROWS, render
+        from types import SimpleNamespace
         import sys
-        from pixel_corner_art import W, H, TOP_WALL_BAND, render
-        surface=render({},0.,include_dog=False)
-        self.assertEqual(TOP_WALL_BAND,3)
-        surface.flush()
-        data=surface.get_data()
-        stride=surface.get_stride()
+        import shared_stars
+        wall=render({},0.,include_dog=False)
+        wall.flush()
         channel=3 if sys.byteorder=="little" else 0
-        for y,a in enumerate((0,128,255)):
-            self.assertEqual(set(data[y*stride+channel:y*stride+W*4:4]),{a})
-        for y in range(TOP_WALL_BAND,H):
-            self.assertEqual(set(data[y*stride+channel:y*stride+W*4:4]),{255})
-        bgra=bytes(data[TOP_WALL_BAND*stride:TOP_WALL_BAND*stride+4])
-        rgb=bgra[2::-1] if sys.byteorder=="little" else bgra[1:]
-        self.assertEqual(rgb, bytes.fromhex("302039"))
+        alpha=[wall.get_data()[y*wall.get_stride()+channel] for y in range(H)]
+        self.assertEqual(alpha[:2],[0,0])
+        self.assertGreater(alpha[5],0)
+        self.assertLess(alpha[5],128)
+        self.assertEqual(alpha[SKY_FADE_ROWS-1:],[255]*(H-SKY_FADE_ROWS+1))
+        self.assertEqual(alpha,sorted(alpha))
+
+        width,height=app.COL*app.CW,app.ROW*app.CH
+        top=height-H*3
+        shop=object.__new__(app.Shop)
+        import pixel_corner_art
+        shop.pixel_corner=True
+        shop.corner_art=pixel_corner_art
+        now=app.dt.datetime.now(app.dt.timezone.utc)
+        def with_stars(stars_on):
+            pic=cairo.ImageSurface(cairo.FORMAT_RGB24,width,height)
+            ctx=cairo.Context(pic)
+            ctx.set_source_rgb(*app.CANVAS_RGB)
+            ctx.paint()
+            star=cairo.ImageSurface(cairo.FORMAT_ARGB32,width//3+1,height//3+1)
+            if stars_on:
+                glow=cairo.Context(star);glow.set_source_rgb(1.,1.,1.)
+                for row in (0,5,9,SKY_FADE_ROWS+1):
+                    glow.rectangle(4,(top+row*3+1)//3,1,1)
+                glow.fill()
+            with patch.object(shared_stars,"_frame",return_value=star):
+                shop.paint_stars(ctx,now)
+            ctx.translate(0,top);ctx.scale(3,3)
+            ctx.set_source_surface(wall)
+            ctx.get_source().set_filter(cairo.FILTER_NEAREST)
+            ctx.paint();pic.flush()
+            return pic
+        a,b=with_stars(False),with_stars(True)
+        def diff(row):
+            # Sample the center of one of the mocked sky's native pixels.
+            y=(top+row*3+1)//3*3+1
+            ix=y*a.get_stride()+13*4
+            return max(int(p)-int(q) for p,q in zip(b.get_data()[ix:ix+3],a.get_data()[ix:ix+3]))
+        self.assertGreater(diff(0),diff(5))
+        self.assertGreater(diff(5),diff(9))
+        self.assertGreater(diff(9),0)
+        self.assertEqual(diff(SKY_FADE_ROWS+1),0)
