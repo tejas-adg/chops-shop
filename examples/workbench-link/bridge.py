@@ -59,6 +59,25 @@ def apply_note(req):
     return {"type": "ack", "id": ident}
 
 
+def apply_progress(req):
+    """Forward telemetry only to the fixed operator-configured receiver."""
+    ident = req.get("id")
+    reply_id = ident if isinstance(ident,str) and len(ident) <= 46 else None
+    command = os.environ.get("CHOP_LINK_PROGRESS_COMMAND")
+    if not command or not Path(command).is_absolute():
+        return {"type": "progress_disabled", "id": reply_id}
+    try:
+        raw = json.dumps({k: req.get(k) for k in ("id","title","phase","workers")}, allow_nan=False).encode()
+        if len(raw) > 2048:
+            return {"type": "progress_rejected", "id": reply_id}
+        result = subprocess.run([command], input=raw, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=4, check=False)
+    except (OSError, ValueError, subprocess.SubprocessError, RecursionError):
+        return {"type": "progress_rejected", "id": reply_id}
+    ok = result.returncode == 0 and result.stdout.strip() == b"WORKBENCH_PROGRESS_OK"
+    return {"type": "progress_ack" if ok else "progress_rejected", "id": reply_id}
+
+
 async def main():
     token = Path(os.environ["CHOP_LINK_TOKEN_FILE"]).read_text().strip().encode("ascii")
     if len(token) != 64:
@@ -90,6 +109,8 @@ async def main():
                     await ws.send('{"type":"pong"}')
                 elif req.get("type") == "append":
                     await ws.send(json.dumps(apply_note(req)))
+                elif req.get("type") == "progress":
+                    await ws.send(json.dumps(await asyncio.to_thread(apply_progress, req)))
                 else:
                     await ws.close(1008)
                     return

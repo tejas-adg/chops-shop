@@ -39,6 +39,7 @@ class PresentationTest(unittest.TestCase):
 
     def test_annotation_keeps_anchor_at_scroll_boundary(self):
         shop = object.__new__(app.Shop)
+        shop.render_row = app.RenderRow()
         shop.goodnight_capture = None
         shop.restored_rows = ()
         shop.history = [(0,"Earlier",False),(39,"Annotation",True),

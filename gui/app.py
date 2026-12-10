@@ -16,6 +16,9 @@ import live_handoff
 import shop_goodnight as goodbye
 from shop_hello import Opening
 from workbench_snapshot import Snapshot
+from render_workbench import RenderRow, paint_row, paint_job, HistoryProgress
+from workbench_progress_history import PREFIX as PROGRESS_HISTORY_PREFIX, from_line as progress_from_line
+from workbench_progress_runtime import path as progress_path, is_private as progress_is_private
 
 BASE = Path(os.environ.get("CHOP_CORE", str(Path.home()/".local/share/chop-lab")))
 desk = runpy.run_path(str(BASE/"desk-panels.py"))
@@ -108,6 +111,8 @@ class Shop:
         self.live_sequence_offset=1+max((max(r[0],r[3]) for r in self.restored_rows),default=-1)
         self.history=self.restored_history[:]
         self.visible_workbench=()
+        self.render_row=RenderRow()
+        self.render_row.update()
         self.sensors=platform_core.Sensors()
         self.telemetry=self.sensors.sample()
         self.instruments={}
@@ -198,42 +203,74 @@ class Shop:
             cr=goodbye.Pen(cr,self.goodnight_capture[0],*offset)
         return surf,cr
 
+    def note_capacity(self):
+        return LOG_ROWS-self.render_row.count
+
     def update_log_layer(self):
+        capacity=self.note_capacity()
         surf,cr=self.layer(LOGW*CW,LOG_ROWS*CH,(0,CH))
         end=max(0,len(self.history)-self.scroll)
-        rows=self.history[max(0,end-LOG_ROWS):end]
+        rows=self.history[max(0,end-capacity):end]
         # A backfilled note shares a line index with the entry it annotates.
         # Live notes use the preceding Dot line; their ink then stays put as
         # the notebook scrolls or new entries arrive.
-        dot_indices={seq for seq,_,tejas in self.history if not tejas}
+        dot_indices={seq for seq,msg,tejas in self.history if not tejas and not isinstance(msg,HistoryProgress)}
         first=end-len(rows)
-        previous=next((seq for seq,_,tejas in reversed(self.history[:first]) if not tejas),None)
+        previous=next((seq for seq,msg,tejas in reversed(self.history[:first]) if not tejas and not isinstance(msg,HistoryProgress)),None)
         visible=[]
         for n,(seq,msg,tejas) in enumerate(rows):
-            if not tejas:
+            if not tejas and not isinstance(msg,HistoryProgress):
                 previous=seq
             index=first+n
             anchor=(self.restored_rows[index][3] if index < len(self.restored_rows)
                     else seq if seq in dot_indices or previous is None else previous)
-            text(cr,0,LOG_ROWS-len(rows)+n,msg,notebook_ink(anchor,tejas))
-            visible.append((seq,msg,tejas,anchor))
+            index=capacity-len(rows)+n
+            if isinstance(msg,HistoryProgress) and self.goodnight_capture is None:
+                paint_job(cr,LOGW,index,CW,CH,msg.job)
+            else:
+                text(cr,0,index,msg,notebook_ink(anchor,tejas))
+            if not isinstance(msg,HistoryProgress):
+                visible.append((seq,msg,tejas,anchor))
         if self.goodnight_capture is None:
             self.visible_workbench=tuple(visible)
         self.log_surface=surf
 
     def read(self,*,calendar_date=None,instant=None):
+        if self.render_row.update():
+            self.scroll=min(self.scroll,max(0,len(self.history)-self.note_capacity()))
+            self.update_log_layer()
         log=BASE/"status.log"
+        live_log=progress_path()/"status.log"
+        live_available=progress_is_private(live_log.parent)
+        extra_log=live_log if live_available and log.resolve()!=live_log.resolve() else None
+        def file_stamp(file):
+            try:
+                st=file.stat()
+                return (st.st_ino,st.st_mtime_ns,st.st_size)
+            except OSError:
+                return None
         try:
-            st=log.stat()
             notebook=BASE/"workbench-history.json"
             try:
                 notebook_stamp=notebook.stat().st_mtime_ns
             except OSError:
                 notebook_stamp=None
-            stamp=(st.st_ino,st.st_mtime_ns,st.st_size,notebook_stamp)
+            stamp=(file_stamp(log),file_stamp(extra_log) if extra_log else None,notebook_stamp)
             if stamp!=self.log_stamp:
-                with log.open(encoding="utf-8",errors="replace") as f:
-                    raw=deque(((i,l) for i,l in enumerate(f) if l.strip()),maxlen=2000)
+                raw=deque(maxlen=2000)
+                next_line=0
+                for source in (log,extra_log):
+                    if source is None:
+                        continue
+                    trusted=live_available and source.resolve()==live_log.resolve()
+                    try:
+                        with source.open(encoding="utf-8",errors="replace") as f:
+                            for line in f:
+                                if line.strip():
+                                    raw.append((next_line,line,trusted,source==log))
+                                next_line+=1
+                    except FileNotFoundError:
+                        pass
                 # Merge against the original line number AND content. A rotated
                 # or replaced log must not get notes attached to unrelated rows.
                 try:
@@ -246,8 +283,13 @@ class Shop:
                     for row in textwrap.wrap(line,LOGW-2,break_on_hyphens=False):
                         hist.extend((i+self.live_sequence_offset,part,tejas) for part in logs["wrapped"](row,LOGW-1))
                 speaker="[A.M. Tejas] "
-                for i,line in raw:
-                    note=notes.get(str(i))
+                for i,line,trusted,base in raw:
+                    if trusted and line.startswith(PROGRESS_HISTORY_PREFIX):
+                        event=progress_from_line(line)
+                        if event is not None:
+                            hist.append((i+self.live_sequence_offset,event,False))
+                        continue
+                    note=notes.get(str(i)) if base else None
                     digest=hashlib.sha256(line.rstrip("\n").encode()).hexdigest() if note else None
                     if (isinstance(note,list) and len(note)==2 and digest==note[0]
                             and isinstance(note[1],str)):
@@ -256,7 +298,7 @@ class Shop:
                         line=speaker+line[len("[TEJAS] "):]
                     add(i,line,is_tejas_entry(line))
                 if self.scroll and self.history:
-                    self.scroll=min(max(0,len(hist)-LOG_ROWS),self.scroll+max(0,len(hist)-len(self.history)))
+                    self.scroll=min(max(0,len(hist)-self.note_capacity()),self.scroll+max(0,len(hist)-len(self.history)))
                 self.history=hist
                 self.log_stamp=stamp
                 self.update_log_layer()
@@ -712,6 +754,12 @@ class Shop:
                     return 0<=x<LOGW*CW and CH<=y<CORNER_Y*CH
                 handoff["instrument_ink"]=tuple(g for g in handoff["glyphs"] if not is_notebook_line(g))
             live_handoff.ink(target,handoff["instrument_ink"],live_ink,amount)
+        if not self.goodnight_capture:
+            progress_cr=target if transition else cr
+            paint_row(progress_cr,LOGW,CORNER_Y-1,CW,CH,self.render_row.line)
+            first=CORNER_Y-bool(self.render_row.line)-len(self.render_row.jobs)
+            for i,job in enumerate(self.render_row.jobs):
+                paint_job(progress_cr,LOGW,first+i,CW,CH,job)
         cr.restore()
         if self.goodnight_capture:
             return

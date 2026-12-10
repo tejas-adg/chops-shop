@@ -1,6 +1,6 @@
 # Chop’s Shop · A Shared Sky
 
-**Version 1.1.1** · A Raspberry Pi home screen that feels more like a room than a status page.
+**Version 1.1.2** · A Raspberry Pi home screen that feels more like a room than a status page.
 
 Chop naps, patrols, and sometimes makes a mess. The real Sun moves across a little pixel Earth while the Solar Instrument follows the inner planets and the Moon. The Workbench keeps a record of how the room came together, one gold or violet line at a time. One starfield runs behind the instruments; Chop’s Corner keeps its own room and lighting.
 
@@ -18,7 +18,9 @@ Chop naps, patrols, and sometimes makes a mess. The real Sun moves across a litt
 
 [The Room Stays Lit](docs/live-handoff.md) documents the live handoff, Afterglow Display, and local Workbench snapshot.
 
-[Workbench Live Link](docs/workbench-live-link.md) documents the optional reconnecting v1.0.8 transport.
+[Workbench progress](docs/workbench-progress.md) shows how to report downloads, renders, and other jobs from another computer over SSH.
+
+[Workbench Live Link](docs/workbench-live-link.md) documents the optional reconnecting transport.
 
 [Violet Before the Stars](docs/cage-violet.md) documents the optional v1.0.7 Cage background patch and the physical boot verification.
 

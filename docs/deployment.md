@@ -39,6 +39,10 @@ The launcher points `CHOP_CORE` at the bundled `core/` by default. To keep local
 | `calendar-events.json` | Array of event objects with ISO date and title; see the fictional fixture. |
 | `reading-notes.json` | Array of local notes; see the fictional fixture. |
 
+## Remote progress
+
+The included [Workbench progress command](workbench-progress.md) works over ordinary SSH into the same account as the desktop. No optional listener or root access is needed for that route.
+
 ## Optional feed settings
 
 ```sh

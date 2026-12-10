@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2 - A Place for Progress
+
+- One live Workbench row per file, with a title cell and separate progress segments for independently measured workers.
+- Fixed violet-to-gold fill and reversed text gradient. Completed rows join this boot’s notebook and scroll with notes. No desktop reload for new progress updates.
+- JSON over SSH, plus opt-in progress frames for the authenticated loopback WebSocket bridge. No user account, hostname, or credentials are bundled.
+- This is a desktop source package for Raspberry Pi OS, not a flashable image. See [Workbench progress](workbench-progress.md).
+
 ## 1.1.1 - Starlight at the Seam
 
 The real moving starfield now continues under the upper wall of Chop's Corner. The final ramp is ten native rows instead of twelve in rehearsal, with two clear rows at the top; furniture and the lower wall stay opaque.
