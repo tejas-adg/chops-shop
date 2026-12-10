@@ -11,6 +11,7 @@ from afterglow_display import X as DISPLAY_X, draw_shell, draw_signal, draw_exit
 
 W, H = 408, 53
 FLOOR = 46
+TOP_WALL_BAND = 3
 _DEFAULTS = {"bowl": 235, "lamp": 303, "plant": 382}
 
 
@@ -57,10 +58,14 @@ def _shadow(cr,x,y,w,deep=False):
 
 @lru_cache(maxsize=1)
 def _room():
-    s=cairo.ImageSurface(cairo.FORMAT_RGB24,W,H)
+    s=cairo.ImageSurface(cairo.FORMAT_ARGB32,W,H)
     cr=_ctx(s)
-    _r(cr,0,0,W,H,"201528")
-    for y,h,c in [(0,3,"38233c"),(3,5,"302039"),(8,8,"2b1d34"),(16,8,"271b30"),
+    # Keep the trim's color and geometry, but fade its coverage toward the sky.
+    for y in range(TOP_WALL_BAND):
+        cr.set_source_rgba(*_ink("38233c"),y/(TOP_WALL_BAND-1))
+        cr.rectangle(0,y,W,1)
+        cr.fill()
+    for y,h,c in [(TOP_WALL_BAND,5,"302039"),(8,8,"2b1d34"),(16,8,"271b30"),
                   (24,6,"23182c"),(30,1,"392642"),(31,9,"26182e"),(40,1,"352340"),
                   (41,2,"1d1226"),(43,3,"38273d"),(46,7,"312136")]:
         _r(cr,0,y,W,h,c)
@@ -641,9 +646,9 @@ def draw_arriving_dog(cr,frame,age,lift):
 
 
 def render(frame, age, *, include_dog=True, spectrum=(), exit_age=None):
-    """Return a nearest-neighbor RGB24 surface; no I/O or shared state."""
+    """Return a nearest-neighbor ARGB32 surface; no I/O or shared state."""
     age=float(age)
-    s=cairo.ImageSurface(cairo.FORMAT_RGB24,W,H)
+    s=cairo.ImageSurface(cairo.FORMAT_ARGB32,W,H)
     cr=_ctx(s)
     _blit(cr,_room())
     props=_get(frame,"props",{}) or {}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.10 - A Soft Edge
+
+Chop's Corner now fades upward into the dashboard sky across the existing three-pixel top band. The rest of the room is unchanged.
+
 ## 1.0.9 - The Room Stays Lit
 
 - A 3.2-second no-blink handoff into live weather, market, Earth, traffic, calendar, and solar data. Changed text rolls in place, while the Workbench keeps its usual ink and font.

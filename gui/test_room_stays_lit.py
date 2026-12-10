@@ -75,3 +75,22 @@ class ReleaseTest(unittest.TestCase):
             self.assertAlmostEqual(luma(pixels(None))/len(baseline),luma(baseline)/len(baseline),delta=150)
             for p in (0.,.13,.4,.75,.99):
                 self.assertEqual(pixels(p),baseline)
+
+
+    @unittest.skipIf(cairo is None,"requires the system GTK and Cairo bindings")
+    def test_corner_fade_is_limited_to_the_top_wall_band(self):
+        import sys
+        from pixel_corner_art import W, H, TOP_WALL_BAND, render
+        surface=render({},0.,include_dog=False)
+        self.assertEqual(TOP_WALL_BAND,3)
+        surface.flush()
+        data=surface.get_data()
+        stride=surface.get_stride()
+        channel=3 if sys.byteorder=="little" else 0
+        for y,a in enumerate((0,128,255)):
+            self.assertEqual(set(data[y*stride+channel:y*stride+W*4:4]),{a})
+        for y in range(TOP_WALL_BAND,H):
+            self.assertEqual(set(data[y*stride+channel:y*stride+W*4:4]),{255})
+        bgra=bytes(data[TOP_WALL_BAND*stride:TOP_WALL_BAND*stride+4])
+        rgb=bgra[2::-1] if sys.byteorder=="little" else bgra[1:]
+        self.assertEqual(rgb, bytes.fromhex("302039"))
