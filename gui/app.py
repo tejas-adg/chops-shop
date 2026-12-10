@@ -12,8 +12,10 @@ from gi.repository import Gtk, Gdk, Gio, GLib
 import cairo
 from shop_theme import CANVAS, CANVAS_RGB
 import shared_stars
+import live_handoff
 import shop_goodnight as goodbye
 from shop_hello import Opening
+from workbench_snapshot import Snapshot
 
 BASE = Path(os.environ.get("CHOP_CORE", str(Path.home()/".local/share/chop-lab")))
 desk = runpy.run_path(str(BASE/"desk-panels.py"))
@@ -38,12 +40,6 @@ PET = {"1;33":"#ffe37c","33":"#be9d67","1;35":"#ed9df5","35":"#cf88d6",
        "1;36":"#80edf2","36":"#52aeb6","1;37":"#f4ebf8","37":"#948a9c",
        "1;32":"#a7e288","32":"#87b175","1;34":"#ad95f1"}
 GOLD, VIOLET = "#ffe289", "#df88ed"
-PROJECT_TEJAS = re.compile(r"^\[[^\[\]\r\n]+\] A\.M\. Tejas:\s")
-
-
-def is_tejas_entry(line):
-    """Recognize both legacy and project-prefixed Workbench entries."""
-    return line.startswith(("[A.M. Tejas] ", "[TEJAS] ")) or bool(PROJECT_TEJAS.match(line))
 
 @lru_cache(maxsize=128)
 def rgb(s):
@@ -53,20 +49,24 @@ def rgb(s):
 def rgb565(v):
     return ((v>>11)/31,((v>>5)&63)/63,(v&31)/31)
 
+PROJECT_TEJAS = re.compile(r"^\[[^\[\]\r\n]+\] A\.M\. Tejas:\s")
+
+def is_tejas_entry(line):
+    """Author identity survives the project-first Workbench format."""
+    return line.startswith(("[A.M. Tejas] ", "[TEJAS] ")) or PROJECT_TEJAS.match(line) is not None
+
 def notebook_ink(anchor, tejas):
-    """Return the original ink or the contrasting author palette."""
     dot = rgb565(gradient[logs["phase"](anchor)])
     if not tejas:
         return dot
-    # Compare green and blue in the decoded ramp. This is a palette-specific
-    # separator, not a perceptual hue or luminance measurement.
+    # Choose the opposite side based on the actual hue, not the ramp index.
+    # Pink/violet has more blue than green; its partner stays on the gold side.
     warmth = dot[1] - dot[2]
     if warmth <= .06:
         a, b, t = "#ffd18c", "#fff0a0", min(1., (.06-warmth)/.52)
     else:
         a, b, t = "#e0beff", "#aebaff", min(1., (warmth-.06)/.53)
     return tuple(x+(y-x)*t for x,y in zip(rgb(a),rgb(b)))
-
 
 def fill(cr,x,y,w,h,col):
     cr.set_source_rgb(*rgb(col))
@@ -89,9 +89,9 @@ def sky_runs(rows):
             x=e
 
 class Shop:
-    def __init__(self, random_corner_start=False):
+    def __init__(self, random_corner_start=False, snapshot=None):
         self.start=time.monotonic()
-        self.pixel_corner = self.corner_art = None
+        self.pixel_corner = self.corner_art = self.corner_audio = None
         self.corner_painted = 0
         self.pet_focus=(52*3,ROW*CH-45)
         if os.environ.get("CHOP_ASCII_CORNER") != "1":
@@ -102,7 +102,12 @@ class Shop:
                 self.corner_art = pixel_corner_art
             except Exception as e:
                 print(f"Pixel Corner unavailable; ASCII retained: {type(e).__name__}",flush=True)
-        self.history=[]
+        self.snapshot=snapshot
+        self.restored_rows=snapshot.load() if snapshot is not None else ()
+        self.restored_history=[r[:3] for r in self.restored_rows]
+        self.live_sequence_offset=1+max((max(r[0],r[3]) for r in self.restored_rows),default=-1)
+        self.history=self.restored_history[:]
+        self.visible_workbench=()
         self.sensors=platform_core.Sensors()
         self.telemetry=self.sensors.sample()
         self.instruments={}
@@ -144,6 +149,9 @@ class Shop:
         self.read()
         if self.log_surface is None:
             self.update_log_layer()
+
+    def afterglow_bands(self):
+        return self.corner_audio.bands() if self.corner_audio is not None else ()
 
     def feed_loop(self,key,mod):
         waits={"weather":300,"market":20,"maps":300,"metar":300}
@@ -194,19 +202,26 @@ class Shop:
         surf,cr=self.layer(LOGW*CW,LOG_ROWS*CH,(0,CH))
         end=max(0,len(self.history)-self.scroll)
         rows=self.history[max(0,end-LOG_ROWS):end]
-        # Resolve same-index annotations over the loaded history; the paired
-        # line can be just outside the current viewport.
+        # A backfilled note shares a line index with the entry it annotates.
+        # Live notes use the preceding Dot line; their ink then stays put as
+        # the notebook scrolls or new entries arrive.
         dot_indices={seq for seq,_,tejas in self.history if not tejas}
         first=end-len(rows)
         previous=next((seq for seq,_,tejas in reversed(self.history[:first]) if not tejas),None)
-        for y,(seq,msg,tejas) in enumerate(rows,start=LOG_ROWS-len(rows)):
+        visible=[]
+        for n,(seq,msg,tejas) in enumerate(rows):
             if not tejas:
                 previous=seq
-            anchor=seq if seq in dot_indices or previous is None else previous
-            text(cr,0,y,msg,notebook_ink(anchor,tejas))
+            index=first+n
+            anchor=(self.restored_rows[index][3] if index < len(self.restored_rows)
+                    else seq if seq in dot_indices or previous is None else previous)
+            text(cr,0,LOG_ROWS-len(rows)+n,msg,notebook_ink(anchor,tejas))
+            visible.append((seq,msg,tejas,anchor))
+        if self.goodnight_capture is None:
+            self.visible_workbench=tuple(visible)
         self.log_surface=surf
 
-    def read(self):
+    def read(self,*,calendar_date=None,instant=None):
         log=BASE/"status.log"
         try:
             st=log.stat()
@@ -226,10 +241,10 @@ class Shop:
                     if not isinstance(notes,dict): notes={}
                 except (OSError,ValueError):
                     notes={}
-                hist=[]
+                hist=self.restored_history[:]
                 def add(i,line,tejas):
                     for row in textwrap.wrap(line,LOGW-2,break_on_hyphens=False):
-                        hist.extend((i,part,tejas) for part in logs["wrapped"](row,LOGW-1))
+                        hist.extend((i+self.live_sequence_offset,part,tejas) for part in logs["wrapped"](row,LOGW-1))
                 speaker="[A.M. Tejas] "
                 for i,line in raw:
                     note=notes.get(str(i))
@@ -246,59 +261,66 @@ class Shop:
                 self.log_stamp=stamp
                 self.update_log_layer()
         except OSError: pass
-        now=dt.datetime.now(dt.timezone.utc)
+        now=instant or dt.datetime.now(dt.timezone.utc)
         today=now.astimezone(desk["PACIFIC"]).date()
         if int(now.timestamp())!=self.health_stamp:
             self.telemetry=self.sensors.sample()
             self.health_stamp=int(now.timestamp())
-        mark=(int(now.timestamp()),today)
+        calendar_day=calendar_date if calendar_date is not None else today
+        mark=(int(now.timestamp()),calendar_day)
         if mark!=self.desk_stamp:
-            points=[desk["reading"](18,RW),desk["month_screen"](12,RW,today,graphical=True)]
+            points=[desk["reading"](18,RW),desk["month_screen"](12,RW,calendar_day,graphical=True)]
             if points!=self.last_chunk:
                 surf,cr=self.layer(RW*CW,32*CH,(RX*CW,0))
-                for base,items in zip((1,20),points):
-                    for y,x,s,c in items:
-                        if base==20 and c in (3,5,6):
-                            # Inset the fill inside the event ring so both read on the same date.
-                            left, top = x*CW-3, (base+y)*CH
-                            w, h = 22, CH
-                            if c in (3,6):
-                                inset=2 if c==6 else 0
-                                fill(cr,left+inset,top+inset,w-2*inset,h-2*inset,GOLD)
-                            if c in (5,6):
-                                cr.set_source_rgb(*rgb(VIOLET))
-                                cr.set_line_width(1)
-                                cr.rectangle(left+.5,top+.5,w-1,h-1)
-                                cr.stroke()
-                            text(cr,x,base+y,s,INK0[3 if c in (3,6) else 0])
-                        else:
-                            if c==3:
-                                fill(cr,x*CW,(base+y)*CH,len(s)*CW,CH,GOLD)
-                            text(cr,x,y+base,s,INK0[c])
+                self.draw_desk(cr,points)
                 self.desk_surface=surf
                 self.last_chunk=points
             self.desk_stamp=mark
         stamp=int(now.timestamp()*3)
         if stamp!=self.sky_stamp:
             surf,cr=self.layer(RW*CW,34*CH,(RX*CW,33*CH))
-            if self.solar_pixel is not None:
-                cr.save()
-                try:
-                    self.solar_pixel.paint(cr,orbits,now,RW*CW,34*CH,joined_header=True,shared_sky=True)
-                    self.solar_pixel_painted+=1
-                except Exception as exc:
-                    print(f"Pixel sky fell back to ASCII: {type(exc).__name__}: {exc}",flush=True)
-                    self.solar_pixel=None
-                finally:
-                    cr.restore()
-            if self.solar_pixel is None:
-                cr.set_operator(cairo.OPERATOR_CLEAR)
-                cr.paint()
-                cr.set_operator(cairo.OPERATOR_OVER)
-                for y,x,s,c in sky_runs(orbits["frame"](RW,34,now)): text(cr,x,y,s,SKY[c])
+            self.draw_solar(cr,now)
             self.sky_surface=surf
             self.sky_stamp=stamp
         self.clock=today
+
+    def draw_desk(self,cr,points):
+        for base,items in zip((1,20),points):
+            for y,x,s,c in items:
+                if base==20 and c in (3,5,6):
+                    # Inset the fill inside the event ring so both read on the same date.
+                    left, top = x*CW-3, (base+y)*CH
+                    w, h = 22, CH
+                    if c in (3,6):
+                        inset=2 if c==6 else 0
+                        fill(cr,left+inset,top+inset,w-2*inset,h-2*inset,GOLD)
+                    if c in (5,6):
+                        cr.set_source_rgb(*rgb(VIOLET))
+                        cr.set_line_width(1)
+                        cr.rectangle(left+.5,top+.5,w-1,h-1)
+                        cr.stroke()
+                    text(cr,x,base+y,s,INK0[3 if c in (3,6) else 0])
+                else:
+                    if c==3:
+                        fill(cr,x*CW,(base+y)*CH,len(s)*CW,CH,GOLD)
+                    text(cr,x,y+base,s,INK0[c])
+
+    def draw_solar(self,cr,now):
+        if self.solar_pixel is not None:
+            cr.save()
+            try:
+                self.solar_pixel.paint(cr,orbits,now,RW*CW,34*CH,joined_header=True,shared_sky=True)
+                self.solar_pixel_painted+=1
+            except Exception as exc:
+                print(f"Pixel sky fell back to ASCII: {type(exc).__name__}: {exc}",flush=True)
+                self.solar_pixel=None
+            finally:
+                cr.restore()
+        if self.solar_pixel is None:
+            cr.set_operator(cairo.OPERATOR_CLEAR)
+            cr.paint()
+            cr.set_operator(cairo.OPERATOR_OVER)
+            for y,x,s,c in sky_runs(orbits["frame"](RW,34,now)): text(cr,x,y,s,SKY[c])
 
     def rule(self,cr,x,y,w,h,ink):
         # The shutdown cut collects physical separator rules separately.
@@ -353,11 +375,12 @@ class Shop:
                 self.data["weather_pixel"]=True
             self.rows(cr,"weather",top,count,now)
 
-    def market_panel(self, cr, now):
+    def market_panel(self, cr, now, opening=None, amount=1., transition_ink=None):
         try:
             import market_pixel
             market_pixel.paint(cr, (DATA_X+1)*CW, (MARKET_Y+1)*CH, (DATA_W-2)*CW, MARKET_ROWS*CH, now, shared_sky=True,
-                               shutdown_capture=self.goodnight_capture[0] if self.goodnight_capture else None)
+                               shutdown_capture=self.goodnight_capture[0] if self.goodnight_capture else None,
+                               opening=opening,amount=amount,transition_ink=transition_ink)
         except Exception as exc:
             if 'market-pixel' not in self.data:
                 print(f'Market chart paint failed: {type(exc).__name__}', flush=True)
@@ -373,21 +396,30 @@ class Shop:
         records, source_state=mod.frame(now)
         cr.save()
         try:
-            cr.rectangle((DATA_X+1)*CW,(METAR_Y+1)*CH,(DATA_W-2)*CW,METAR_ROWS*CH)
+            # Use the outer padding for a two-cell gutter between airport groups.
+            group_x, group_width, group_gutter = DATA_X + .5, 26, 2
+            pitch = group_width + group_gutter
+            cr.rectangle((DATA_X+.25)*CW,(METAR_Y+1)*CH,(DATA_W-.5)*CW,METAR_ROWS*CH)
             cr.clip()
+            # Anchor header and value pairs to the same character cells.
+            airport_col, cat_col, wind_col, vis_col, age_col = 0, 4.5, 10, 17.5, 23
             for column in range(2):
-                x=DATA_X+1+27*column
-                text(cr,x,METAR_Y+1,"ICAO CAT   WIND  VIS  AGE","#ad9bbc")
-            for ii,(sid,cat,values,ink) in enumerate(records):
-                x=DATA_X+1+27*(ii%2)
+                x=group_x+pitch*column
+                for offset, label in ((airport_col,"IATA"), (cat_col,"CAT"),
+                                      (wind_col,"WIND"), (vis_col,"VIS"), (age_col,"AGE")):
+                    text(cr,x+offset,METAR_Y+1,label,"#ad9bbc")
+            for ii,(airport,cat,wind,vis,age,ink) in enumerate(records):
+                x=group_x+pitch*(ii%2)
                 y=METAR_Y+2+ii//2
                 if ii//2%2==0:
                     cr.set_source_rgba(*rgb("#332037"),.44)
-                    cr.rectangle(x*CW,y*CH,26*CW,CH)
+                    cr.rectangle(x*CW,y*CH,group_width*CW,CH)
                     cr.fill()
-                text(cr,x,y,sid,"#f6eaff")
-                text(cr,x+5,y,cat,ink)
-                text(cr,x+10,y,values,"#ecdeef" if cat!="OLD" else "#ad9bbc")
+                text(cr,x+airport_col,y,airport,"#f6eaff")
+                text(cr,x+cat_col,y,cat,ink)
+                detail_ink = "#ecdeef" if cat!="OLD" else "#ad9bbc"
+                for offset, value in ((wind_col,wind), (vis_col,vis), (age_col,age)):
+                    text(cr,x+offset,y,value,detail_ink)
             text(cr,DATA_X+1,METAR_Y+METAR_ROWS,f"NOAA AWC / {source_state}   Wind kt · vis mi   Not for flight", "#ad9bbc")
         finally:
             cr.restore()
@@ -417,7 +449,7 @@ class Shop:
     def paint_stars(self,cr,now):
         shared_stars.paint(cr,orbits["STARS"],COL*CW,ROW*CH,WW*CW,CORNER_Y*CH,now.timestamp()-946728000)
 
-    def shutdown_planes(self):
+    def shutdown_planes(self, opening_seed=None):
         # Collect just the visible frame in memory. Never save calendar or
         # notebook contents, and never copy the full scrollback.
         w,h=COL*CW,ROW*CH
@@ -431,9 +463,29 @@ class Shop:
         self.goodnight_capture=(glyphs,rctx)
         try:
             self.log_stamp=self.desk_stamp=self.sky_stamp=self.last_chunk=None
-            self.update_log_layer()
-            self.read()
-            self.paint(actx,w,h)
+            if opening_seed is None:
+                self.update_log_layer()
+            else:
+                # read() captures a fresh copy of the visible rows below.
+                # Capturing first as well double-paints antialiased glyph edges
+                # in the opening, making normal ink look dimmer at the handoff.
+                self.log_surface=None
+            instant=dt.datetime.now(dt.timezone.utc)
+            self.read(calendar_date=live_handoff.OPENING_CALENDAR_DATE if opening_seed is not None else None, instant=instant)
+            if opening_seed is not None:
+                if self.log_surface is None:
+                    self.update_log_layer()
+                opening_seed["calendar"]=self.desk_surface
+                opening_seed["now"]=instant
+                opening_seed["glyphs"]=glyphs
+                if self.instruments.get("maps"):
+                    opening_seed["maps"]=self.instruments["maps"].opening_state(opening_seed["now"])
+                try:
+                    import market_pixel
+                    opening_seed["market"]=market_pixel.opening_state(opening_seed["now"])
+                except (ImportError,ValueError,TypeError,KeyError):
+                    pass
+            self.paint(actx,w,h,handoff=opening_seed,amount=0. if opening_seed is not None else 1.)
             art.flush(); rules.flush()
             return art,rules,tuple(glyphs)
         finally:
@@ -466,11 +518,12 @@ class Shop:
             goodbye.reveal(cr,art,age,goodbye.ART_LAG,goodbye.ART_WINDOW,w,h)
             goodbye.draw_ink(cr,glyphs,age,w,h)
             cr.restore()
-        # Hardware-button acknowledgement still precedes (and excludes) Chop.
+        self.paint_corner(cr,width,height,exit_age=age)
+        # Apply the existing power acknowledgement to the whole first frame,
+        # including the room, red LED, and gold pulse.
         if age<.60:
             cr.set_source_rgba(0,0,0,.15*(1-goodbye.ease((age-.12)/.48)))
             cr.paint()
-        self.paint_corner(cr,width,height)
         w,h=COL*CW,ROW*CH
         scale=min(width/w,height/h)
         xx=(width-w*scale)/2; yy=(height-h*scale)/2
@@ -516,7 +569,8 @@ class Shop:
             cr.save()
             cr.translate(xx, yy+(h-53*3)*scale)
             cr.scale(scale*3,scale*3)
-            surf=self.corner_art.render(frame,cue.elapsed,include_dog=not frame.arrival)
+            surf=self.corner_art.render(frame,cue.elapsed,include_dog=not frame.arrival,
+                                        spectrum=self.afterglow_bands())
             cr.set_source_surface(surf,0,0)
             cr.get_source().set_filter(cairo.FILTER_NEAREST)
             cr.paint_with_alpha(cue.room)
@@ -553,35 +607,78 @@ class Shop:
             cr.restore()
             self.opening_drop_frames=getattr(self,"opening_drop_frames",0)+1
 
-    def paint(self,cr,width,height):
-        if width <= 0 or height <= 0:
+    def transition_desk(self,cr,glyphs,seed,amount):
+        # Only the date/event accents blend; no calendar-sized text raster fades.
+        if self.last_chunk is None:
             return
+        x=RX*CW
+        if seed.get("desk_source") is not self.desk_surface:
+            seed["desk_source"]=self.desk_surface
+            ink=[]
+            surf,c=self.layer(RW*CW,32*CH)
+            self.draw_desk(goodbye.Pen(c,ink,x,0),self.last_chunk)
+            seed["desk_live"]=(surf,ink)
+        surf,ink=seed["desk_live"]
+        glyphs.extend(ink)
+        live_handoff.mix(cr,seed.get("calendar"),surf,x,0,amount)
+
+    def transition_solar(self,cr,glyphs,seed,now,amount):
+        then=seed["now"]
+        instant=then+(now-then)*amount
+        stamp=int(instant.timestamp()*8)
+        if seed.get("solar_stamp")!=stamp:
+            ink=[]
+            surf,c=self.layer(RW*CW,34*CH)
+            self.draw_solar(goodbye.Pen(c,ink,RX*CW,33*CH),instant)
+            seed["solar_stamp"]=stamp
+            seed["solar_live"]=(surf,ink)
+        surf,ink=seed["solar_live"]
+        glyphs.extend(ink)
+        cr.set_source_surface(surf,RX*CW,33*CH)
+        cr.paint()
+
+    def paint(self,cr,width,height,*,handoff=None,amount=1.):
         scale=min(width/(COL*CW),height/(ROW*CH))
         xx=(width-COL*CW*scale)/2; yy=(height-ROW*CH*scale)/2
         if not self.goodnight_capture:
             cr.set_source_rgb(*CANVAS_RGB); cr.paint()
         cr.save(); cr.translate(xx,yy); cr.scale(scale,scale)
-        now=dt.datetime.now(dt.timezone.utc)
+        now=(handoff.get("now") if handoff is not None and self.goodnight_capture else None) or dt.datetime.now(dt.timezone.utc)
         if not self.goodnight_capture:
             self.paint_stars(cr,now)
         else:
             cr=goodbye.Pen(cr,self.goodnight_capture[0])
-        for surf,x,y in ((self.log_surface,0,CH),(self.desk_surface,RX*CW,0),(self.sky_surface,RX*CW,33*CH)):
-            if surf is not None:
-                cr.set_source_surface(surf,x,y); cr.paint()
+        transition=handoff is not None and not self.goodnight_capture and amount<1.
+        live_ink=[]
+        if transition:
+            target=cr
+            cr=live_handoff.ScenePen(cr,live_ink)
+            # Use the usual notebook surface, including its exact typography and
+            # pixel sampling. New notes still append normally during this cue.
+            if self.log_surface is not None:
+                cr.set_source_surface(self.log_surface,0,CH)
+                cr.paint()
+            self.transition_desk(cr, live_ink, handoff, amount)
+            self.transition_solar(cr, live_ink, handoff, now, amount)
+        else:
+            for surf,x,y in ((self.log_surface,0,CH),(self.desk_surface,RX*CW,0),(self.sky_surface,RX*CW,33*CH)):
+                if surf is not None:
+                    cr.set_source_surface(surf,x,y); cr.paint()
         cr.select_font_face("DejaVu Sans Mono",0,0);cr.set_font_size(13.2)
         self.rule(cr,DATA_X*CW-4,8,1,CORNER_Y*CH-8,VIOLET)
         self.band(cr,DATA_X,0,DATA_W,"LOCAL WEATHER / MORGAN HILL")
         self.band(cr,DATA_X,MARKET_Y,DATA_W,"USD MARKET BOARD")
         self.band(cr,DATA_X,MAP_Y,DATA_W,"EARTH / LOCAL TRAFFIC")
         self.weather_panel(cr, 1, WEATHER_ROWS, now)
-        self.market_panel(cr, now)
+        self.market_panel(cr,now,handoff.get("market") if handoff else None,amount,
+                          transition_ink=live_ink if transition else None)
         maps=self.instruments.get("maps")
         if maps:
             cr.save()
             cr.rectangle(DATA_X*CW,(MAP_Y+1)*CH,DATA_W*CW,MAP_ROWS*CH)
             cr.clip()
-            try: maps.paint(cr,(DATA_X+1)*CW,(MAP_Y+1)*CH,(DATA_W-2)*CW,MAP_ROWS*CH,now,shared_sky=True)
+            try: maps.paint(cr,(DATA_X+1)*CW,(MAP_Y+1)*CH,(DATA_W-2)*CW,MAP_ROWS*CH,now,shared_sky=True,
+                            opening=handoff.get("maps") if handoff else None,amount=amount,caption_live=transition)
             except Exception as e:
                 if "maps" not in self.data:
                     print(f"map paint: {type(e).__name__}",flush=True)
@@ -602,6 +699,15 @@ class Shop:
             fill(cr,(col+2)*CW,row*CH,(len(label)+2)*CW,CH,CANVAS)
             text(cr,col+3,row,label,GOLD)
         self.top_instruments(cr)
+        if transition:
+            # Opening notebook glyphs belong to the opening wipe alone. Don't
+            # draw them over the regular notebook surface during the handoff.
+            if "instrument_ink" not in handoff:
+                def is_notebook_line(g):
+                    x,y=live_handoff.glyph_key(g)
+                    return 0<=x<LOGW*CW and CH<=y<CORNER_Y*CH
+                handoff["instrument_ink"]=tuple(g for g in handoff["glyphs"] if not is_notebook_line(g))
+            live_handoff.ink(target,handoff["instrument_ink"],live_ink,amount)
         cr.restore()
         if self.goodnight_capture:
             return
@@ -609,7 +715,7 @@ class Shop:
         if self.draw_count == 3:
             print("CHOP_GUI_READY: three graphical frames painted",flush=True)
 
-    def paint_corner(self,cr,width,height,local=False):
+    def paint_corner(self,cr,width,height,local=False,*,exit_age=None):
         # Its own GTK layer runs at 25 Hz without making the instruments
         # refresh or redrawing their surfaces at the pet's animation rate.
         if width <= 0 or height <= 0:
@@ -633,7 +739,8 @@ class Shop:
                     frame=self.pixel_corner.at(age)
                     floor=getattr(self.corner_art,"FLOOR",46)
                     self.pet_focus=(round(frame.x)*3,ROW*CH-(53-floor+11)*3)
-                    surface=self.corner_art.render(frame,age)
+                    surface=self.corner_art.render(frame,age,spectrum=self.afterglow_bands(),
+                                                   exit_age=exit_age)
                     if (surface.get_width(),surface.get_height()) != (408,53):
                         raise ValueError("Unexpected native Corner dimensions")
                     cr.save()
@@ -683,12 +790,33 @@ class App(Gtk.Application):
         self.opening=None
         self.opening_planes=None
         self.opening_frames=0
-        self.shop=Shop(random_corner_start=self.opening_pending)
+        self.opening_seed=None
+        self.live_handoff=None
+        snapshot=None
+        if os.environ.get("CHOP_ENABLE_SHUTDOWN_ANIMATION") == "1" and not (smoke or preview or shutdown_smoke or startup_smoke):
+            try:
+                snapshot=Snapshot(LOG_ROWS)
+            except OSError:
+                pass
+        self.shop=Shop(random_corner_start=self.opening_pending, snapshot=snapshot)
+        if (self.shop.pixel_corner is not None and os.environ.get("CHOP_AFTERGLOW_AUDIO") == "1"
+                and not (smoke or preview or shutdown_smoke or startup_smoke)):
+            try:
+                from afterglow_audio import OutputSpectrum
+                self.shop.corner_audio=OutputSpectrum()
+                self.shop.corner_audio.start()
+            except (ImportError, OSError):
+                self.shop.corner_audio=None
         self.power=None
         self.manual_preview=False
         self.goodnight=None
         self.goodnight_planes=None
         self.final_frames=0
+
+    def do_shutdown(self):
+        if self.shop.corner_audio is not None:
+            self.shop.corner_audio.close()
+        Gtk.Application.do_shutdown(self)
 
     def do_activate(self):
         w=Gtk.ApplicationWindow(application=self,title="Chop’s Shop")
@@ -743,7 +871,8 @@ class App(Gtk.Application):
             return False
         self.opening_pending=False
         try:
-            self.opening_planes=self.shop.shutdown_planes()
+            self.opening_seed={}
+            self.opening_planes=self.shop.shutdown_planes(self.opening_seed)
         except Exception as exc:
             # The Shop must still be usable if a painter fails to separate.
             self.corner.set_visible(True)
@@ -763,6 +892,8 @@ class App(Gtk.Application):
         self.opening_pending=False
         self.opening=None
         self.opening_planes=None
+        self.opening_seed=None
+        self.live_handoff=None
 
     def tick_opening(self,serial):
         if self.opening is not serial:
@@ -774,10 +905,25 @@ class App(Gtk.Application):
             assert self.opening_frames>25 and len(self.opening_planes[2])>30
             assert self.shop.pixel_corner is not None and self.shop.corner_painted>25
             assert self.shop.opening_drop_frames>12
+        seed=self.opening_seed
         self.clear_opening()
+        if seed:
+            self.live_handoff=(time.monotonic(),seed)
+            print("LIVE_HANDOFF_STARTED",flush=True)
+            GLib.timeout_add(40,self.tick_live_handoff,self.live_handoff)
         self.corner.set_visible(True)
         self.update_corner()
         self.pad.queue_draw()
+        return False
+
+    def tick_live_handoff(self, serial):
+        if self.live_handoff is not serial:
+            return False
+        self.pad.queue_draw()
+        if time.monotonic()-serial[0]<live_handoff.DURATION:
+            return True
+        self.live_handoff=None
+        print("LIVE_HANDOFF_DONE",flush=True)
         if self.startup_smoke:
             GLib.timeout_add(350,self.verify_opening)
         return False
@@ -791,14 +937,27 @@ class App(Gtk.Application):
     def preview_on_screen(self):
         if self.goodnight is None and self.opening is None and not self.opening_pending:
             self.manual_preview=True
+            print("GOODNIGHT_REHEARSAL_STARTED",flush=True)
             self.start_preview()
         return True
 
     def begin_power_goodnight(self):
+        # Freeze precisely what was on screen. Disk flush must not delay the
+        # first dimmed frame; the existing shutdown animation gives it time.
+        rows=self.shop.visible_workbench
+        snapshot=self.shop.snapshot
         if self.manual_preview:
             self.cancel_goodnight()
             self.manual_preview=False
         self.begin_goodnight()
+        if snapshot is not None:
+            def save():
+                try:
+                    snapshot.save(rows)
+                    print(f"WORKBENCH_SAVED: {len(rows)} visible rows",flush=True)
+                except (OSError, ValueError) as exc:
+                    print(f"WORKBENCH_SAVE_FAILED: {type(exc).__name__}",flush=True)
+            threading.Thread(target=save,name="workbench-save",daemon=True).start()
 
     def start_preview(self):
         self.begin_goodnight()
@@ -872,7 +1031,11 @@ class App(Gtk.Application):
             self.opening_frames+=1
             return
         if self.goodnight is None:
-            self.shop.paint(cr,w,h)
+            if self.live_handoff is None:
+                self.shop.paint(cr,w,h)
+            else:
+                started,seed=self.live_handoff
+                self.shop.paint(cr,w,h,handoff=seed,amount=live_handoff.progress(time.monotonic()-started))
             return
         if not self.shop.paint_goodnight(cr,w,h,self.goodnight,self.goodnight_planes):
             return
@@ -897,6 +1060,7 @@ class App(Gtk.Application):
         elif self.preview or self.manual_preview:
             self.manual_preview=False
             self.cancel_goodnight()
+            print("GOODNIGHT_REHEARSAL_DONE",flush=True)
         elif self.power is not None:
             self.power.final_frame()
         return False

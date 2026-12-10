@@ -254,21 +254,41 @@ def _surface(width, height, snap, shared_sky=False, capture=None, offset=(0,0)):
     return surf
 
 
-def paint(cr, x, y, width, height, now=None, *, shared_sky=False, shutdown_capture=None):
+
+def opening_state(now):
+    return _live_snapshot(m._as_utc(now))
+
+
+@lru_cache(maxsize=8)
+def _separated(width,height,snap,shared_sky,x,y):
+    glyphs=[]
+    surf=_surface.__wrapped__(width,height,snap,shared_sky,glyphs,(x,y))
+    return surf,tuple(glyphs)
+
+
+def paint(cr, x, y, width, height, now=None, *, shared_sky=False, shutdown_capture=None,
+          opening=None, amount=1., transition_ink=None):
     """Render directly into the Cairo panel. Never performs network or disk I/O."""
     width, height = int(width), int(height)
     if width < 250 or height < 210:
         return
-    snap = _live_snapshot(m._as_utc(now))
-    if shutdown_capture is None:
-        frame = _surface(width,height,snap,shared_sky)
-    else:
+    live=opening_state(now)
+    if shutdown_capture is not None:
         # A per-transition glyph list is intentionally not a cache key.
-        frame = _surface.__wrapped__(width,height,snap,shared_sky,shutdown_capture,(x,y))
+        frame=_surface.__wrapped__(width,height,opening if opening is not None else live,
+                                   shared_sky,shutdown_capture,(x,y))
+    elif transition_ink is not None:
+        # Use the ordinary atomic chart/range switch, not an opacity dip.
+        snap=opening if opening is not None and amount<.5 else live
+        frame,_=_separated(width,height,snap,shared_sky,x,y)
+        _,glyphs=_separated(width,height,live,shared_sky,x,y)
+        transition_ink.extend(glyphs)
+    else:
+        frame=_surface(width,height,live,shared_sky)
     cr.save()
-    cr.rectangle(x, y, width, height)
+    cr.rectangle(x,y,width,height)
     cr.clip()
-    cr.set_source_surface(frame, x, y)
+    cr.set_source_surface(frame,x,y)
     cr.get_source().set_filter(cairo.FILTER_NEAREST)
     cr.paint()
     cr.restore()

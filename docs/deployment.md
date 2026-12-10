@@ -54,7 +54,7 @@ Optional flags: `CHOP_ASCII_CORNER=1` and `CHOP_ASCII_SKY=1` select the legacy a
 
 ## GUI opening
 
-Normal GUI startup plays the roughly 24-second opening, including the star fade, tracked spotlight, and Chop's arrival. Set `CHOP_SKIP_OPENING=1` to open the full dashboard immediately. In a graphical session, `sh ./run-shop --startup-smoke` runs the opening offline, makes no power requests, and exits after printing `OPENING_SMOKE_OK`. See [A Light to Land In](startup-animation.md) for a disposable Wayland test.
+Normal GUI startup plays the roughly 24-second opening, followed by a 3.2-second handoff into live data. The opening includes the star fade, tracked spotlight, and Chop's arrival. Set `CHOP_SKIP_OPENING=1` to open the full dashboard immediately. In a graphical session, `sh ./run-shop --startup-smoke` runs the opening offline, makes no power requests, and exits after printing `OPENING_SMOKE_OK`. See [A Light to Land In](startup-animation.md) for a disposable Wayland test.
 
 ## Optional: opt in to the shutdown animation
 
@@ -72,3 +72,10 @@ InhibitDelayMaxSec=28s
 This is a **system-wide** timeout for delay inhibitors, including other clients and sleep operations. Assess the trade-off first; installing or updating Chop's Shop does not create this file. Apply it according to your distribution's logind reload procedure, then verify the effective `InhibitDelayMaxUSec` and use `systemd-inhibit --list` to check that the regular-user app acquired a shutdown delay. If you do not want to alter logind policy, keep the integration off and use the no-power preview. To roll back, remove the app's opt-in and only the drop-in you created, then reload the policy and relaunch the app. No user database, USB disk or kernel needs changing.
 
 Read [The Last Light in the Shop](shutdown-animation.md) for the timing budget, the failed two-stage handoff, and the live test evidence.
+
+
+## Optional: Afterglow playback and Workbench snapshot
+
+Set `CHOP_AFTERGLOW_AUDIO=1` to let the Afterglow Display react to system playback. It needs a working per-user PulseAudio-compatible server (PulseAudio or PipeWire-Pulse) and `pactl` and `parec` (Debian package `pulseaudio-utils`). It opens only the selected output sink's monitor, never a microphone. Audio is not saved or sent; without a usable monitor, the display rests as a gold pixel.
+
+With the optional logind integration enabled, normal shutdown writes up to 56 visible Workbench rows to one file, `${XDG_STATE_HOME:-$HOME/.local/state}/chop-shop/workbench-visible.json` (mode `0600`). It is replaced, not appended; the next boot can restore those rows before new notes appear. No-power previews do not save notebooks. The regular launcher keeps logind integration and audio capture off unless enabled explicitly. See [The Room Stays Lit](live-handoff.md).

@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 import zlib
 
 import cairo
+from live_handoff import mix
 from shop_theme import CANVAS_RGB
 from feed_time import updated
 
@@ -291,8 +292,16 @@ def _spin_angle(elapsed):
 _START = time.monotonic()
 
 
-def _draw_globe(cr, left, top, size, now):
-    elapsed = max(0, time.monotonic()-_START)
+def opening_state(now):
+    return max(0.,time.monotonic()-_START), _traffic, now.timestamp()
+
+
+def _draw_globe(cr, left, top, size, now, start=None, amount=1.):
+    elapsed = max(0.,time.monotonic()-_START)
+    if start is not None:
+        # Blend phase rather than transparent globe images. Continents travel
+        # as one solid sphere, crossing the date line without a jump.
+        elapsed=start+(elapsed-start)*amount
     sun_epoch = int(now.timestamp() if isinstance(now,datetime) else time.time())
     sun_epoch -= sun_epoch % _SUN_STEP
     frame = _globe_tex(round(_spin_angle(elapsed))%360, int(elapsed*2)%2, sun_epoch)
@@ -337,23 +346,33 @@ def _traffic_tex(points, stale, shared_sky=False):
     return surf, mw, mh, mx, my
 
 
-def _draw_traffic(cr, x, y, w, h, epoch, shared_sky=False):
-    snapshot = _traffic
-    pts = tuple(sorted({(lon,lat,route) for lon,lat,route,until in snapshot.get("events", [])
-                        if not until or epoch <= until}))
-    age = epoch-snapshot.get("reported_at",0)
-    surf, mw, mh, mx, my = _traffic_tex(pts, age > 1200 or age < -600, shared_sky)
+def _points(snapshot,epoch):
+    return tuple(sorted({(lon,lat,route) for lon,lat,route,until in snapshot.get("events", [])
+                         if not until or epoch <= until}))
+
+
+def _map_texture(snapshot,epoch,shared_sky):
+    points=_points(snapshot,epoch)
+    age=epoch-snapshot.get("reported_at",0)
+    return _traffic_tex(points, age>1200 or age<-600, shared_sky),len(points)
+
+
+def _draw_traffic(cr, x, y, w, h, epoch, shared_sky=False, previous=None, amount=1.):
+    snapshot=_traffic
+    (surf,mw,mh,mx,my), count=_map_texture(snapshot,epoch,shared_sky)
+    earlier=None
+    if previous is not None:
+        older, then=previous
+        (earlier, *unused), _=_map_texture(older,then,shared_sky)
     cr.save()
     cr.translate(x,y)
     cr.scale(w/mw,h/mh)
-    cr.set_source_surface(surf)
-    cr.get_source().set_filter(cairo.FILTER_NEAREST)
-    cr.paint()
+    mix(cr,earlier,surf,0,0,amount)
     cr.restore()
-    return snapshot, len(pts), x+w*mx/mw, y+h*my/mh
+    return (previous[0] if previous is not None and amount<.5 else snapshot), count, x+w*mx/mw, y+h*my/mh
 
 
-def paint(cr, x, y, width, height, now, *, shared_sky=False):
+def paint(cr, x, y, width, height, now, *, shared_sky=False, opening=None, amount=1., caption_live=False):
     """Draw a responsive, non-interactive map pair; expects positive px bounds."""
     if width < 145 or height < 70:
         return
@@ -373,12 +392,13 @@ def paint(cr, x, y, width, height, now, *, shared_sky=False):
     side = min(leftw+5, max(31,height-27))
     gx = x+(leftw-side)/2
     gy = y+5
-    _draw_globe(cr,gx,gy,side,now)
+    _draw_globe(cr,gx,gy,side,now,opening[0] if opening else None,amount)
     # Reserve just one line of ink above the corridor raster. Its footer
     # is gone, so the map gains height down to the pane's bottom trim.
     map_y = y+8
     th = max(31,height-inner_top-13)
-    snap,_num,mx,my = _draw_traffic(cr,rx,map_y,rw,th,epoch,shared_sky)
+    snap,_num,mx,my = _draw_traffic(cr,rx,map_y,rw,th,epoch,shared_sky,
+                                    opening[1:] if opening else None,amount)
     if rw > 132:
         _t(cr,max(rx+4,mx-48),my-3,"M. HILL",small-1,_GOLD)
         west,east,south,north=_BBOX
@@ -387,7 +407,7 @@ def paint(cr, x, y, width, height, now, *, shared_sky=False):
             ly=map_y+(north-lat)/(north-south)*th
             tx=lx+dx-(54 if dx<0 else 0)
             _t(cr,max(rx+4,tx),ly+dy,name,small-1,_VIOLET)
-    reported_at = snap.get("reported_at",0)
+    reported_at = (_traffic if caption_live else snap).get("reported_at",0)
     age = epoch - reported_at
     color = _GOLD if reported_at and not -600<=age<=1200 else _VIOLET
     if rw >= 220:

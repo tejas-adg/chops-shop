@@ -7,10 +7,11 @@ from functools import lru_cache
 from math import cos, pi, sin
 
 import cairo
+from afterglow_display import X as DISPLAY_X, draw_shell, draw_signal, draw_exit
 
 W, H = 408, 53
 FLOOR = 46
-_DEFAULTS = {"bowl": 235, "lamp": 308, "plant": 378}
+_DEFAULTS = {"bowl": 235, "lamp": 303, "plant": 382}
 
 
 @lru_cache(maxsize=256)
@@ -102,14 +103,7 @@ def _room():
     _r(cr,216,9,7,6,"33283e")
     _r(cr,219,10,1,4,"bf8c79")
     _r(cr,220,13,2,1,"bf8c79")
-    # Tiny radio on the right wall shelf.
-    _r(cr,344,26,23,2,"583854")
-    _r(cr,348,20,13,6,"50374e")
-    _r(cr,348,20,13,1,"8c6064")
-    _r(cr,350,22,5,3,"2a2138")
-    _r(cr,351,23,3,1,"a96475")
-    _r(cr,357,22,2,2,"b58673")
-    _p(cr,[(356,20),(357,20),(361,15),(360,15)],"846b89")
+    draw_shell(cr)
     # A dim picture-sized wall mirror, at the dog's reflection stop.
     _p(cr,[(258,11),(268,11),(271,14),(271,21),(268,24),(258,24),
            (255,21),(255,14)],"5b405b")
@@ -525,25 +519,18 @@ def _duck(cr, x, y, detail, phase, age):
                 _r(cr,x+dx+1,yy-1,1,1,"edb39d")
 
 
-def _radio(cr, detail, phase, age, on):
-    if on:
-        _r(cr,358,22,2,1,"e3b283")
-        _r(cr,351,23,3,1,"a97091")
-    if not detail.startswith("radio:"): return
-    vis = on and .07<phase<.96
-    if vis:
-        for j in range(5):
-            hh=1+round(2*abs(sin(age*(4+j)+j)))
-            _r(cr,348+j*2,25-hh,1,hh,["e0a39a","e4a676","be80b1"][j%3])
-        _r(cr,358,22,2,1,"f5c992")
-        for i in range(3):
-            f=(phase*1.7+i*0.28)%1
-            if f>.79: continue
-            x=351+round(22*f)+2*i
-            y=18-round(13*f)
-            c=["b98cae","cf95b1","dca28c"][i]
-            _r(cr,x,y,2,1,c);_r(cr,x+1,y-3,1,3,c)
-            _r(cr,x+2,y-3,2,1,c)
+def _radio(cr, detail, phase, on, bands):
+    draw_signal(cr,bands,on)
+    if not (detail.startswith("radio:") and on and .07<phase<.96):
+        return
+    for i in range(3):
+        f=(phase*1.7+i*.28)%1
+        if f>.79: continue
+        x=DISPLAY_X+27+round(17*f)+2*i
+        y=17-round(13*f)
+        c=["b98cae","cf95b1","dca28c"][i]
+        _r(cr,x,y,2,1,c);_r(cr,x+1,y-3,1,3,c)
+        _r(cr,x+2,y-3,2,1,c)
 
 
 def _rolled_rug(cr, detail, phase):
@@ -653,7 +640,7 @@ def draw_arriving_dog(cr,frame,age,lift):
          frame.mouth_ball,age,lift=lift,squash=frame.squash,arrival=frame.arrival)
 
 
-def render(frame, age, *, include_dog=True):
+def render(frame, age, *, include_dog=True, spectrum=(), exit_age=None):
     """Return a nearest-neighbor RGB24 surface; no I/O or shared state."""
     age=float(age)
     s=cairo.ImageSurface(cairo.FORMAT_RGB24,W,H)
@@ -672,7 +659,8 @@ def render(frame, age, *, include_dog=True):
     _rolled_rug(cr,detail,phase)
     _paper(cr,detail,phase)
     _cookie(cr,detail,phase)
-    _radio(cr,detail,phase,age,bool(_get(frame,"radio_on",False)))
+    if exit_age is None:
+        _radio(cr,detail,phase,bool(_get(frame,"radio_on",False)),spectrum)
     _mirror(cr,detail,phase)
     _duck(cr,177,44,detail,phase,age)
     _lamp(cr,lamp,on)
@@ -691,5 +679,7 @@ def render(frame, age, *, include_dog=True):
     elif _get(frame,"arrival","") == "land":
         _shadow(cr,round(x),47,30)
     _splash(cr,bowl,_get(frame,"splash",None))
+    if exit_age is not None:
+        draw_exit(cr,exit_age)
     s.flush()
     return s

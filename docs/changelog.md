@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.9 - The Room Stays Lit
+
+- A 3.2-second no-blink handoff into live weather, market, Earth, traffic, calendar, and solar data. Changed text rolls in place, while the Workbench keeps its usual ink and font.
+- A tiny Afterglow Display replaces the radio in Chop's Corner: a soft gold audio visualizer, green status LED, and a red-and-gold shutdown cue behind the glass.
+- A clean shutdown can now save just the last visible Workbench page, up to 56 rows, to one private local snapshot.
+- Aviation weather shows IATA labels and rolls report age from 59M to 01H. Upstream NOAA requests still use ICAO.
+
+This is a desktop source release, not an OS image. See [The Room Stays Lit](live-handoff.md) for implementation and test notes.
+
 ## 1.0.8 - The Workbench Live Link
 
 - Add an optional loopback WebSocket over OpenSSH forwarding for local Workbench notes.
