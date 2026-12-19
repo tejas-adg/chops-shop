@@ -2,6 +2,8 @@
 
 **Version 1.1.2** · A Raspberry Pi home screen that feels more like a room than a status page.
 
+**[Two Skies, One Room · v2.X.1 (preview)](native/sky/README.md)** brings the original twinkle to a native Wayland background. Keep the classic sky or send a friend a world code. The preview builds separately from the v1 app.
+
 Chop naps, patrols, and sometimes makes a mess. The real Sun moves across a little pixel Earth while the Solar Instrument follows the inner planets and the Moon. The Workbench keeps a record of how the room came together, one gold or violet line at a time. One starfield runs behind the instruments; Chop’s Corner keeps its own room and lighting.
 
 ![A Shared Sky on the Chop’s Shop dashboard](docs/media/shared-sky-v1.png)
