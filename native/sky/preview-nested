@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Developer preview on a new private socket inside the current Wayland session.
+set -euo pipefail
+umask 077
+: "${XDG_RUNTIME_DIR:?Start from a logged-in Wayland session}"
+: "${WAYLAND_DISPLAY:?Start from a logged-in Wayland session}"
+outer=$WAYLAND_DISPLAY
+if [[ $outer != /* ]]; then outer="$XDG_RUNTIME_DIR/$outer"; fi
+if [[ ! -S $outer || $EUID -eq 0 ]]; then
+    echo 'Run as a regular user with a working Wayland socket.' >&2
+    exit 1
+fi
+for tool in labwc wlr-randr chops-shop-sky; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool on PATH" >&2; exit 1; }
+done
+
+dir=$(mktemp -d "$XDG_RUNTIME_DIR/shop-sky.XXXXXXXX")
+wm=
+sky=
+cleanup() {
+    trap - EXIT INT TERM
+    for pid in "$sky" "$wm"; do
+        if [[ -n $pid ]]; then
+            kill -TERM "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
+    rm -rf -- "$dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir -p "$dir"/{config/labwc,home,cache,data,tmp}
+printf '%s\n' '<labwc_config><core><xwaylandPersistence>no</xwaylandPersistence></core></labwc_config>' \
+    > "$dir/config/labwc/rc.xml"
+private=(env -i "PATH=$PATH" "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" LANG=C.UTF-8
+    "HOME=$dir/home" "XDG_CONFIG_HOME=$dir/config" "XDG_DATA_HOME=$dir/data"
+    "XDG_CACHE_HOME=$dir/cache" "TMPDIR=$dir/tmp" "XDG_RUNTIME_DIR=$dir"
+    "DBUS_SESSION_BUS_ADDRESS=unix:path=$dir/no-outer-bus" GSETTINGS_BACKEND=memory
+    GTK_A11Y=none XDG_SESSION_TYPE=wayland GDK_BACKEND=wayland GDK_SCALE=1 GDK_DPI_SCALE=1)
+"${private[@]}" WAYLAND_DISPLAY="$outer" WLR_BACKENDS=wayland WLR_WL_OUTPUTS=1 \
+    WLR_RENDERER="${WLR_RENDERER:-gles2}" labwc -C "$dir/config/labwc" >&2 &
+wm=$!
+client=("${private[@]}" WAYLAND_DISPLAY=wayland-0)
+for ((i=0; i<100; i++)); do
+    if [[ -S $dir/wayland-0 ]] && "${client[@]}" wlr-randr 2>/dev/null | grep -q '^WL-1 '; then
+        break
+    fi
+    kill -0 "$wm" || exit 1
+    sleep .05
+done
+[[ -S $dir/wayland-0 ]] || { echo 'No nested output' >&2; exit 1; }
+
+# Mutter may send its initial 1280x720 configure after the first modeset.
+for ((i=0; i<5; i++)); do
+    sleep .25
+    "${client[@]}" wlr-randr --output WL-1 --custom-mode 1920x1080 --scale 1
+    sleep .25
+    mode=$("${client[@]}" wlr-randr)
+    if [[ $mode == *'1920x1080 px (current)'* && $mode == *'Scale: 1.000000'* ]]; then
+        printf '%s\n' "$mode" >&2
+        printf 'Private output at %s/wayland-0. Press Ctrl+C to stop the preview.\n' "$dir" >&2
+        "${client[@]}" GSK_RENDERER="${GSK_RENDERER:-cairo}" chops-shop-sky "$@" <&0 &
+        sky=$!
+        status=0
+        wait "$sky" || status=$?
+        sky=
+        exit "$status"
+    fi
+done
+echo 'Could not establish 1920x1080 at scale 1' >&2
+exit 1
