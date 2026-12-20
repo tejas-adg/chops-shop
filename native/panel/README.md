@@ -1,8 +1,8 @@
-# Desktop Panel · v2 (preview)
+# Desktop Panel · v2.X.4 (preview)
 
 A pixel star sits at the center of the screen between the date and the local time. The two small sections at the outer corners leave the sky open between them. Each section is a separate GTK 4 Layer Shell surface. All three stay visible, let clicks pass through, take no keyboard focus and reserve no screen space.
 
-This checkout includes the [Sky](../sky/README.md) and [Chop’s Corner](../corner/README.md) sources. The preview builds separately from the v1 app. Its launcher starts a nested labwc window and leaves your desktop, startup settings and the existing launchers alone.
+This checkout includes the [Sky](../sky/README.md) and [Chop’s Corner](../corner/README.md) sources. The panel preview builds separately from the v1 app and opens in a nested labwc window. It leaves your desktop, startup settings and existing launchers alone. **v2.X.4** is a preview label only. The released application remains v1.1.2.
 
 ## Build and run
 
