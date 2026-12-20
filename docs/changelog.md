@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.1.2 - A Place for Progress
+
+- One live Workbench row per file, with a title cell and separate progress segments for independently measured workers.
+- Fixed violet-to-gold fill and reversed text gradient. Completed rows join this boot’s notebook and scroll with notes. No desktop reload for new progress updates.
+- JSON over SSH, plus opt-in progress frames for the authenticated loopback WebSocket bridge. No user account, hostname, or credentials are bundled.
+- This is a desktop source package for Raspberry Pi OS, not a flashable image. See [Workbench progress](workbench-progress.md).
+
+## 1.1.1 - Starlight at the Seam
+
+The real moving starfield now continues under the upper wall of Chop's Corner. The final ramp is ten native rows instead of twelve in rehearsal, with two clear rows at the top; furniture and the lower wall stay opaque.
+
+## 1.0.10 - A Soft Edge
+
+Chop's Corner now fades upward into the dashboard sky across the existing three-pixel top band. The rest of the room is unchanged.
+
+## 1.0.9 - The Room Stays Lit
+
+- A 3.2-second no-blink handoff into live weather, market, Earth, traffic, calendar, and solar data. Changed text rolls in place, while the Workbench keeps its usual ink and font.
+- A tiny Afterglow Display replaces the radio in Chop's Corner: a soft gold audio visualizer, green status LED, and a red-and-gold shutdown cue behind the glass.
+- A clean shutdown can now save just the last visible Workbench page, up to 56 rows, to one private local snapshot.
+- Aviation weather shows IATA labels and rolls report age from 59M to 01H. Upstream NOAA requests still use ICAO.
+
+This is a desktop source release, not an OS image. See [The Room Stays Lit](live-handoff.md) for implementation and test notes.
+
+## 1.0.8 - The Workbench Live Link
+
+- Add an optional loopback WebSocket over OpenSSH forwarding for local Workbench notes.
+- Reconnect, retry pending notes, and acknowledge writes to the existing RAM-only Workbench. No changes to the dashboard or boot animation.
+- Verify that the Acer reconnects and a note lands once after a deliberately interrupted tunnel.
+
 ## 1.0.7 - Violet Before the Stars
 
 - Add an optional patch that makes Cage paint the exact Shop violet before GTK draws, removing the compositor-owned black frame on the reference Pi.

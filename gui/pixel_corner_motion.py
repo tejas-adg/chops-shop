@@ -14,8 +14,9 @@ from typing import Callable, Optional
 WIDTH, HEIGHT, FLOOR = 408, 53, 46
 LEFT, RIGHT = 15., 393.
 BED, COUCH, HOME = 50., 122., 43.
-INITIAL_PROPS = {"bowl": 235., "lamp": 308., "plant": 378.}
-PROP_BOUNDS = {"bowl": (217., 258.), "lamp": (288., 325.), "plant": (350., 384.)}
+DISPLAY_LEFT = 332
+INITIAL_PROPS = {"bowl": 235., "lamp": 303., "plant": 382.}
+PROP_BOUNDS = {"bowl": (217., 258.), "lamp": (286., 318.), "plant": (372., 392.)}
 BOWL_WATER, GROUND_BALL, MOUTH_Y, NOSE = 39., 44., 32., 14.
 NAP_SECONDS = 310.
 MAX_SPEED = {"walk": 32., "trot": 46., "dash": 73., "carry": 27., "nudge": 13.}
@@ -224,7 +225,7 @@ def aim(b, action, rng):
     return {
         "window-watch": (26.,-1), "couch-settle": (COUCH,1),
         "bed-turn": (BED,1), "edge-scan": (RIGHT,1),
-        "duck-squeak": (163.,1), "radio-tune": (340.,1), "shade-pull": (28.,-1),
+        "duck-squeak": (163.,1), "radio-tune": (DISPLAY_LEFT+4-NOSE,1), "shade-pull": (28.,-1),
         "cushion-toss": (128.,-1), "paper-catch": (183.,1), "rug-straighten": (83.,1),
         "treat-jar": (267.,1), "mote-chase": (270.,-1), "mirror-double-take": (249.,1),
     }[action]

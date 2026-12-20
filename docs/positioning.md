@@ -22,7 +22,7 @@
 
 ## Release wording
 
-- **Current tag:** “v1.0.7: Violet Before the Stars, a source release of the graphical preview.” Use the published title and its original date and scope.
+- **Historical release:** “v1.0.7: Violet Before the Stars, a source release of the graphical preview.” Use the published title and its original date and scope.
 - **Image milestone:** “A ready-to-flash image is planned for Raspberry Pi 5.” Say “available” only after the image, checksum, licensing information, source offers or links as applicable, and hardware verification are published.
 - **Upstream attribution:** “Based on Raspberry Pi OS Lite, which is derived from Debian and uses the Linux kernel. Chop’s Shop is an independent project and is not affiliated with or endorsed by Raspberry Pi Ltd. Raspberry Pi is a trademark of Raspberry Pi Ltd.”
 - Use **[the OS image plan](os-image-plan.md)** for technical status, and the [tagged releases](https://github.com/tejas-adg/chops-shop/releases) for what has actually shipped.

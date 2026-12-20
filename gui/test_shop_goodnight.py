@@ -60,7 +60,7 @@ class Goodnight(unittest.TestCase):
             w,h=240,134
             art=cairo.ImageSurface(cairo.FORMAT_ARGB32,1920,1072)
             planes=(art,art,())
-            def corner(cr,width,height):
+            def corner(cr,width,height,*,exit_age=None):
                 cr.set_source_rgb(1,.8,.3); cr.rectangle(174,102,12,12); cr.fill()
                 shop.pet_focus=(1440,864)
             shop.paint_corner=corner

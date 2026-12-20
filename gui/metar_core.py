@@ -10,7 +10,13 @@ import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-STATIONS = ('KSJC','KSEA','KSFO','KPDX','KLAX','KBOI','KLAS','KSLC','KPHX','KDEN')
+# Keep official ICAO station IDs for NOAA queries and the cache.
+IATA = {
+    'KSJC': 'SJC', 'KSEA': 'SEA', 'KSFO': 'SFO', 'KPDX': 'PDX',
+    'KLAX': 'LAX', 'KBOI': 'BOI', 'KLAS': 'LAS', 'KSLC': 'SLC',
+    'KPHX': 'PHX', 'KDEN': 'DEN',
+}
+STATIONS = tuple(IATA)
 URL = 'https://aviationweather.gov/api/data/metar?' + urlencode({'ids': ','.join(STATIONS), 'format': 'json', 'hours': 3})
 CACHE = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home()/'.cache'))) / 'chop-shop-gui' / 'metar-v1.json'
 COLORS = {'VFR':'#a8df9f','MVFR':'#92b5ff','IFR':'#ff8b91','LIFR':'#f1a1f7'}
@@ -78,17 +84,21 @@ def refresh():
             tmp.unlink(missing_ok=True)
 
 def format_station(sid, item, now):
+    airport = IATA[sid]
     if not item:
-        return sid, '----', '---/--   --   --', MUTED
+        return airport, '----', '---/--', '--', '---', MUTED
     age=max(0,(int(now)-item['obs'])//60)
+    hours=age//60
+    age_text=f'{age:02d}M' if not hours else f'{hours:02d}H' if hours < 100 else '99+'
     cat=item['cat']
-    wind = (' CALM ' if item['speed']==0 else
+    wind = ('CALM' if item['speed']==0 else
             f"{item['direc']:03d}/{item['speed']:02d}" if type(item['direc']) is int and item['speed'] is not None else
             f"{item['direc'] or '---':>3}/{item['speed']:02d}" if item['speed'] is not None else '---/--')
     vis=item['vis'] or '--'
     if age>=90:
-        return sid,'OLD',f'{wind:>6} {vis:>4} {age:>3}m',MUTED
-    return sid,cat or '----',f'{wind:>6} {vis:>4} {age:>3}m',COLORS.get(cat,MUTED)
+        return airport,'OLD',wind,vis,age_text,MUTED
+    return airport,cat or '----',wind,vis,age_text,COLORS.get(cat,MUTED)
+
 
 def frame(now):
     snapshot=_data

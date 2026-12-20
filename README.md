@@ -4,7 +4,7 @@
 
 Chop’s Shop is an independent operating system project for Raspberry Pi 5, built on 64-bit Raspberry Pi OS Lite. The goal is one bootable image that takes you from the power button to a live pixel sky, a shared Workbench and a little dog with a room of his own.
 
-**Available today:** the working graphical experience, released as [v1.0.7 · Violet Before the Stars](https://github.com/tejas-adg/chops-shop/releases/tag/v1.0.7). It runs on top of an existing OS installation. **In planning:** a clean, ready-to-flash microSD image. There is no public bootable Chop’s Shop image yet.
+**Available today:** the working graphical experience, available as [v1.1.2](https://github.com/tejas-adg/chops-shop/releases/tag/v1.1.2). It runs on top of an existing OS installation. **In planning:** a clean, ready-to-flash microSD image. There is no public bootable Chop’s Shop image yet.
 
 [Try the graphical preview](#run-it) · [Full image plan](docs/os-image-plan.md) · [Engineering wiki](https://github.com/tejas-adg/chops-shop/wiki)
 
@@ -21,6 +21,12 @@ Chop naps, patrols, and sometimes makes a mess. The real Sun moves across a litt
 [A Light to Land In](docs/startup-animation.md) describes the v1.0.5 opening and how to test it without rebooting.
 
 [Back to Violet](docs/violet-handoff.md) describes the v1.0.6 closing spotlight and its return to the console color.
+
+[The Room Stays Lit](docs/live-handoff.md) documents the live handoff, Afterglow Display, and local Workbench snapshot.
+
+[Workbench progress](docs/workbench-progress.md) shows how to report downloads, renders, and other jobs from another computer over SSH.
+
+[Workbench Live Link](docs/workbench-live-link.md) documents the optional reconnecting transport.
 
 [Violet Before the Stars](docs/cage-violet.md) documents the optional v1.0.7 Cage background patch and the physical boot verification.
 
