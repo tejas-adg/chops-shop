@@ -18,6 +18,8 @@ Chop naps, patrols, and sometimes makes a mess. The real Sun moves across a litt
 
 **[Chop Comes Home · v2.X.3 (preview)](native/corner/README.md)** adds Chop’s Corner to both native skies. Try the original violet room, follow the [animation state matrix](native/corner/ANIMATION.md), or read [how the preview came together](https://github.com/tejas-adg/chops-shop/wiki/v2-Progress-Chop-Comes-Home).
 
+**[Desktop Panel · v2.X.4 (preview)](native/panel/README.md)** adds three small, read-only sections above the classic Sky and Chop’s Corner. The clock shows local time, the tray starts empty and the battery stays at 80% for this preview.
+
 **[Read Diary After Dark](https://github.com/tejas-adg/tejas-adg/wiki/A-Shared-Sky)** for the design history and the original terminal build.
 
 [The Last Light in the Shop](docs/shutdown-animation.md) documents the v1.0.3 farewell, the first failed reboot, and how to rehearse without restarting.
