@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Keep the ordinary Corner preview independent. It owns the compositor, wallpaper,
+# output setup and shutdown for this run too, inside a new private runtime.
+set -euo pipefail
+umask 077
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+: "${XDG_RUNTIME_DIR:?Set XDG_RUNTIME_DIR to a private runtime directory}"
+command -v chops-shop-panel >/dev/null || { echo 'Missing chops-shop-panel on PATH.' >&2; exit 1; }
+args=()
+if [[ ${1:-} == --headless ]]; then
+    args+=(--headless)
+    shift
+else
+    : "${WAYLAND_DISPLAY:?Start in a Wayland session or pass --headless}"
+    if [[ $WAYLAND_DISPLAY != /* ]]; then export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"; fi
+fi
+if [[ ${1:-} == --still ]]; then
+    # Hold only the wallpaper for pixel comparison. The clock stays live.
+    args+=(--dev-case splash --dev-corner-seed 42 --dev-time-us 6280000)
+    shift
+fi
+if (( $# )); then echo 'Usage: preview-nested [--headless] [--still]' >&2; exit 2; fi
+
+root=$(mktemp -d "$XDG_RUNTIME_DIR/shop-panel.XXXXXXXX")
+preview=
+dir=
+panel=
+cleanup() {
+    trap - EXIT INT TERM
+    for pid in "$panel" "$preview"; do
+        if [[ -n $pid ]]; then
+            kill -TERM "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
+    # Corner removes its own files. Never remove someone else's runtime.
+    rmdir -- "$root" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+XDG_RUNTIME_DIR="$root" "$here/../corner/preview-nested" "${args[@]}" &
+preview=$!
+# Only follow the socket created inside our empty, private parent directory.
+for ((i=0; i<300; ++i)); do
+    kill -0 "$preview" 2>/dev/null || { echo 'Corner preview exited early.' >&2; exit 1; }
+    sockets=("$root"/shop-corner.????????/wayland-0)
+    if [[ ${#sockets[@]} == 1 && -S ${sockets[0]} ]]; then
+        runtime=${sockets[0]%/*}
+        if env -i "PATH=$PATH" "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" \
+            "XDG_RUNTIME_DIR=$runtime" WAYLAND_DISPLAY=wayland-0 wlr-randr 2>/dev/null |
+            grep -q '1920x1080 px .*[(]current[)]'; then
+            dir=$runtime
+            break
+        fi
+    fi
+    sleep .05
+done
+[[ -n ${dir:-} ]] || { echo 'No configured private Corner output.' >&2; exit 1; }
+env -i "PATH=$PATH" "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" LANG=C.UTF-8 \
+    "HOME=$dir/home" "XDG_CONFIG_HOME=$dir/config" "XDG_DATA_HOME=$dir/data" \
+    "XDG_CACHE_HOME=$dir/cache" "TMPDIR=$dir/tmp" "XDG_RUNTIME_DIR=$dir" \
+    "DBUS_SESSION_BUS_ADDRESS=unix:path=$dir/no-outer-bus" \
+    "DBUS_SYSTEM_BUS_ADDRESS=unix:path=$dir/no-system-bus" GSETTINGS_BACKEND=memory \
+    GTK_A11Y=none XDG_SESSION_TYPE=wayland GDK_BACKEND=wayland GDK_SCALE=1 GDK_DPI_SCALE=1 \
+    WAYLAND_DISPLAY=wayland-0 GSK_RENDERER="${GSK_RENDERER:-cairo}" chops-shop-panel &
+panel=$!
+wait -n "$preview" "$panel"
